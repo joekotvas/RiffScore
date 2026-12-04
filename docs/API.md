@@ -34,7 +34,7 @@
 
 ## Internal Architecture
 
-The API is implemented using a **factory pattern** with 13 domain-specific modules:
+The API is implemented using a **factory pattern** with 14 domain-specific modules:
 
 ```
 src/hooks/api/
@@ -44,6 +44,7 @@ src/hooks/api/
 ├── selection.ts    # selectAll, extend*, selectFullEvents
 ├── entry.ts        # addNote, addRest, addTone
 ├── modification.ts # setPitch, transpose, structure
+├── replacement.ts  # replaceMeasures
 ├── history.ts      # undo, redo, transactions
 ├── playback.ts     # play, pause, stop
 ├── io.ts           # loadScore, reset, export, import
@@ -156,6 +157,36 @@ For user-facing display, use `toDisplayMeasureNumber()` from `@/utils/measureInd
 | `setKeySignature` | `setKeySignature(key)` | ✅ | Change key signature. |
 | `setTimeSignature` | `setTimeSignature(sig)` | ✅ | Change time signature. |
 | `setMeasurePickup` | `setMeasurePickup(isPickup)` | ✅ | Toggle pickup measure. |
+| `replaceMeasures` | `replaceMeasures({ staffIndex, measureIndex, measures, baseRevision? })` | ✅ | Replace whole measures on one staff as one undoable step, or refuse and change nothing. See [Replacing measures](#replacing-measures). |
+
+### Replacing measures
+
+`replaceMeasures` is the way to put music prepared outside the editor into the score: a generated accompaniment, a transformed passage, the result of an analysis that ran in a worker.
+
+```javascript
+const score = api.getScore();
+const baseRevision = api.getRevision(); // read together with the score
+
+const measures = await prepareLeftHand(score); // your code; may take a while
+
+api.replaceMeasures({ staffIndex: 1, measureIndex: 0, measures, baseRevision });
+if (!api.ok) {
+  // e.g. STALE_REVISION: the user edited the score meanwhile. Prepare again.
+}
+api.undo(); // the previous measures are back, in one step
+```
+
+`measures[n]` replaces the measure at `measureIndex + n`. Each one is a complete `Measure`; supply every id. The call is all or nothing: on any refusal the score, the selection and the undo/redo history are exactly as they were.
+
+| Code | Refused because |
+| :--- | :--- |
+| `STALE_REVISION` | `baseRevision` was given and the score has changed since. `details` has both numbers. |
+| `INVALID_STAFF` | `staffIndex` does not name a staff. |
+| `INVALID_MEASURE_INDEX` | The measures to replace are not all in the staff, or `measures` is empty. |
+| `INVALID_MEASURE_CONTENT` | A measure is malformed, over-full, holds an incomplete tuplet, changes its pickup flag, or reuses an id (measure ids within the staff, event ids anywhere in the score). `details.errors` lists every problem as `{ staffIndex, measureIndex, reason }`. |
+| `CHANGE_REFUSED` | An edit policy active for the calling interaction refused the change. |
+
+Other staves, the chord track and the measure count are never touched. If chord recognition is enabled, symbols are re-derived from the recognized staff as after any other edit. A selection inside the replaced measures is cleared before the call returns. Inside a transaction the replacement joins that transaction's undo step. See [ADR 021](./adr/021-revision-checked-measure-replacement.md).
 
 ---
 
@@ -208,6 +239,7 @@ The toolbar/custom-control BPM is a practice override shared by API playback. `a
 | Method | Signature | Status | Description |
 | :--- | :--- | :--- | :--- |
 | `getScore` | `getScore()` | ✅ | Read-only score state. |
+| `getRevision` | `getRevision()` | ✅ | Document revision: a number that advances on every score change (edit, undo, redo, load) and never goes back. Local to the editor instance; not saved. Pass it to `replaceMeasures` as `baseRevision`. |
 | `getConfig` | `getConfig()` | ✅ | Current config. |
 | `getSelection` | `getSelection()` | ✅ | Current selection state. |
 

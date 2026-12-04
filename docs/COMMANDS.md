@@ -46,6 +46,7 @@ Modify the `Score` object (notes, measures, key signatures, etc.):
 | `SetTimeSignatureCommand` | Change time signature |
 | `SetClefCommand` | Change staff clef |
 | `MeasureCommands` | Add/delete measures |
+| `ReplaceMeasuresCommand` | Replace whole measures on one staff, one for one |
 | `TupletCommands` | Create tuplet groups |
 | `ToggleRestCommand` | Convert note↔rest |
 | `TogglePickupCommand` | Toggle pickup measure |

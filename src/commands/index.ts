@@ -10,6 +10,7 @@ export * from './DeleteNoteCommand';
 export * from './LoadScoreCommand';
 export * from './MeasureCommands';
 export * from './RemoveTupletCommand';
+export * from './ReplaceMeasuresCommand';
 export * from './SetClefCommand';
 export * from './SetGrandStaffCommand';
 export * from './SetKeySignatureCommand';
