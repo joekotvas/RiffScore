@@ -7,11 +7,11 @@
 
 import { useMemo, useState, useEffect, useSyncExternalStore } from 'react';
 import { InteractionConfigStore } from '@/services/InteractionConfigStore';
-import { RiffScoreConfig, DeepPartial, Score } from '@/types';
+import { RiffScoreConfig, DeepPartial, Score, createDefaultScore } from '@/types';
 import { mergeRiffConfig } from '@/utils/mergeConfig';
 import { generateStaves } from '@/utils/generateScore';
 import { importScoreText } from '@/importers';
-import { findScoreStructureProblem } from '@/utils/scoreStructure';
+import { readSeedScore } from '@/utils/scoreStructure';
 import { logger, LogLevel } from '@/utils/debug';
 
 export interface UseRiffScoreResult {
@@ -85,19 +85,32 @@ export const useRiffScore = (userConfig: DeepPartial<RiffScoreConfig> = {}): Use
     // differ from the same score passed to api.loadScore(). Omitted (not `undefined`) when absent.
     const document = { title, timeSignature, keySignature, bpm, ...(chordTrack && { chordTrack }) };
 
-    // Render Mode: Use explicit staves if provided
-    if (staves && staves.length > 0) {
-      const seeded = { ...document, staves };
-      // A host's own JSON is checked like any other score from outside; one the editor cannot
-      // hold would otherwise take the whole tree down on first render.
-      const problem = findScoreStructureProblem(seeded);
-      if (!problem) return seeded;
-      logger.log(`config.score ignored: ${problem}`, undefined, LogLevel.WARN);
+    // A host's own JSON is checked like any other score from outside; one the editor cannot hold
+    // would otherwise take the whole tree down on first render. What is sound is kept: the
+    // host's staves without a bad header, or its header over generated staves, before giving
+    // up on both.
+    const generated = () => generateStaves(staff ?? 'grand', measureCount ?? 2, keySignature);
+    const hasStaves = Array.isArray(staves) && staves.length > 0;
+    const candidates: (() => unknown)[] = [
+      // Render Mode: explicit staves. Generator Mode: staves from the template.
+      () => ({ ...document, staves: hasStaves ? staves : generated() }),
+      ...(hasStaves ? [() => ({ staves }), () => ({ ...document, staves: generated() })] : []),
+      () => ({ staves: generateStaves(staff ?? 'grand', measureCount ?? 2, 'C') }),
+    ];
+    let warned = false;
+    for (const candidate of candidates) {
+      let problem: string;
+      try {
+        const read = readSeedScore(candidate());
+        if (read.ok) return read.score;
+        problem = read.error;
+      } catch (e) {
+        problem = e instanceof Error ? e.message : String(e);
+      }
+      if (!warned) logger.log(`config.score ignored: ${problem}`, undefined, LogLevel.WARN);
+      warned = true;
     }
-
-    // Generator Mode: Generate staves from template
-    const generatedStaves = generateStaves(staff ?? 'grand', measureCount ?? 2, keySignature);
-    return { ...document, staves: generatedStaves };
+    return createDefaultScore();
   }, [
     abc,
     musicxml,

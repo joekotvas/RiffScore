@@ -384,6 +384,9 @@ export interface MusicEditorAPI {
   transposeDiatonic(steps: number): this;
   /**
    * Generic event update (escape hatch).
+   *
+   * A `duration` in `props` is checked like `setDuration`'s: shorthand is stored under its
+   * canonical name and an unknown value is refused with `INVALID_DURATION`.
    * @status implemented
    */
   updateEvent(props: Partial<ScoreEvent>): this;
@@ -574,9 +577,10 @@ export interface MusicEditorAPI {
    * Export the score in the specified format.
    *
    * In ABC and MusicXML a chord symbol is written into whichever staff starts a note or rest on
-   * its beat (the top staff when it can). A symbol on a beat where nothing starts cannot be
-   * written: the export still returns its text, with `EXPORT_WARNINGS` and the symbols it left
-   * out in `result.details.warnings`.
+   * its beat (the top staff when it can). A symbol that cannot be written (nothing starts on its
+   * beat, a later symbol shares its beat, or MusicXML cannot name it) is left out: the export
+   * still returns its text, with `EXPORT_WARNINGS` and the symbols it left out in
+   * `result.details.warnings`.
    * @status implemented
    */
   export(format: 'json' | 'abc' | 'musicxml'): string;

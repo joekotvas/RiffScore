@@ -18,13 +18,15 @@ import type { ChordSymbol, Measure, Score, ScoreEvent } from '@/types';
 import { getMeasureCapacity } from '@/constants';
 import { getNoteDuration } from '@/utils/core';
 import { quantizeChordAnchor } from '@/services/chord/ChordQuants';
-import { padMeasureForExport } from './exportNormalize';
+import { abcBarEvents, padMeasureForExport } from './exportNormalize';
 
 export interface ChordExportPlan {
   /** The chord to write in front of the event starting at `quant` in this staff's bar, if any. */
   chordAt(staffIndex: number, measureIndex: number, quant: number): ChordSymbol | undefined;
   /** Chords that cannot be written: no staff starts an event on their beat. */
   unplaced: ChordSymbol[];
+  /** Chords that are not written because a later chord stands on the same beat. */
+  displaced: ChordSymbol[];
 }
 
 const slot = (staffIndex: number, measureIndex: number, quant: number): string =>
@@ -40,12 +42,13 @@ const slot = (staffIndex: number, measureIndex: number, quant: number): string =
  */
 export const planChordExport = (
   score: Score,
-  eventsFor: (measure: Measure) => ScoreEvent[],
+  eventsFor: (measure: Measure, measureIndex: number) => ScoreEvent[],
   emptyBar: 'rest' | 'nothing'
 ): ChordExportPlan => {
   const staves = score.staves ?? [];
   const placed = new Map<string, ChordSymbol>();
   const unplaced: ChordSymbol[] = [];
+  const displaced: ChordSymbol[] = [];
 
   // The beats each staff starts an event on, per bar, worked out only for bars with a chord.
   const starts = new Map<string, Set<number>>();
@@ -56,7 +59,7 @@ export const planChordExport = (
     let known = starts.get(key);
     if (!known) {
       known = new Set<number>();
-      const events = eventsFor(measure);
+      const events = eventsFor(measure, measureIndex);
       if (events.length === 0 && emptyBar === 'rest') known.add(0);
       let at = 0;
       for (const event of events) {
@@ -71,29 +74,35 @@ export const planChordExport = (
   for (const chord of score.chordTrack ?? []) {
     const quant = quantizeChordAnchor(chord.quant);
     const staffIndex = staves.findIndex((_, index) => startsOf(index, chord.measure)?.has(quant));
-    if (staffIndex === -1) unplaced.push(chord);
+    if (staffIndex === -1) {
+      unplaced.push(chord);
+      continue;
+    }
     // Two chords on one beat: the later one is written, as before.
-    else placed.set(slot(staffIndex, chord.measure, quant), chord);
+    const key = slot(staffIndex, chord.measure, quant);
+    const earlier = placed.get(key);
+    if (earlier) displaced.push(earlier);
+    placed.set(key, chord);
   }
 
   return {
     chordAt: (staffIndex, measureIndex, quant) => placed.get(slot(staffIndex, measureIndex, quant)),
     unplaced,
+    displaced,
   };
 };
 
 /**
  * The plan each exporter writes from. The two differ only in an empty bar: MusicXML writes it as
- * one whole-bar rest, which can carry a symbol on beat 0, where ABC writes the padding rests (or,
- * for a pickup or an unmetered bar, nothing at all).
+ * one whole-bar rest, which can carry a symbol on beat 0, where ABC writes rests of the bar's
+ * length (or, for a pickup or an unmetered bar every staff leaves empty, nothing at all).
  */
 export const chordExportPlan = (score: Score, format: 'abc' | 'musicxml'): ChordExportPlan => {
+  if (format === 'abc') return planChordExport(score, abcBarEvents(score), 'nothing');
   const capacity = getMeasureCapacity(score.timeSignature || '4/4');
-  return format === 'musicxml'
-    ? planChordExport(
-        score,
-        (measure) => (measure.events.length === 0 ? [] : padMeasureForExport(measure, capacity)),
-        'rest'
-      )
-    : planChordExport(score, (measure) => padMeasureForExport(measure, capacity), 'nothing');
+  return planChordExport(
+    score,
+    (measure) => (measure.events.length === 0 ? [] : padMeasureForExport(measure, capacity)),
+    'rest'
+  );
 };

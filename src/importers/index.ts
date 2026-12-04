@@ -78,11 +78,11 @@ const importJSON = (text: string): ImportTextResult => {
 /**
  * Parse score text in `format` (auto-detected when omitted). Never throws.
  */
-export const importScoreText = (
-  text: string,
-  format: ImportFormat = detectImportFormat(text)
-): ImportTextResult => {
+export const importScoreText = (text: string, requested?: ImportFormat): ImportTextResult => {
+  let format: ImportFormat = requested ?? 'json';
   try {
+    if (typeof text !== 'string') throw new Error('the text to import must be a string');
+    format = requested ?? detectImportFormat(text);
     if (format === 'json') return importJSON(text);
     const result = format === 'musicxml' ? parseMusicXML(text) : parseABC(text);
     return result.ok

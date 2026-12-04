@@ -93,6 +93,101 @@ describe('ScoreAPI chord symbols in export', () => {
     });
   });
 
+  it.each(['abc', 'musicxml'] as const)(
+    'says so when two chords share a beat in %s: only one can be written',
+    (format) => {
+      const api = setup();
+      act(() => {
+        heldOverMoving(api());
+        const score = api().getScore();
+        api().loadScore({
+          ...score,
+          chordTrack: [
+            ...(score.chordTrack ?? []),
+            { id: 'x', measure: 0, quant: 16, symbol: 'Dm' },
+          ],
+        });
+        api().export(format);
+      });
+      expect(api().result).toMatchObject({
+        ok: true,
+        code: 'EXPORT_WARNINGS',
+        details: {
+          warnings: [
+            'Chord symbol "G7" in bar 1 shares its beat with a later chord symbol and was left out',
+          ],
+        },
+      });
+    }
+  );
+
+  it('says so when MusicXML has no way to write a symbol that ABC can carry', () => {
+    const api = setup();
+    let xml = '';
+    let abc = '';
+    act(() => {
+      heldOverMoving(api());
+      const score = api().getScore();
+      api().loadScore({
+        ...score,
+        chordTrack: [{ id: 'x', measure: 0, quant: 16, symbol: 'N.C.' }],
+      });
+      xml = api().export('musicxml');
+    });
+    expect(xml).not.toContain('<harmony>');
+    expect(api().result).toMatchObject({
+      ok: true,
+      code: 'EXPORT_WARNINGS',
+      details: {
+        warnings: ['Chord symbol "N.C." in bar 1 cannot be written in MusicXML and was left out'],
+      },
+    });
+
+    act(() => {
+      abc = api().export('abc');
+    });
+    expect(abc).toContain('"N.C."');
+    expect(api().result).toMatchObject({ ok: true, status: 'info' });
+  });
+
+  it('exports the bars only the lower staff has, with their chords', () => {
+    const api = setup();
+    let xml = '';
+    act(() => {
+      heldOverMoving(api());
+      const score = api().getScore();
+      const lower = score.staves[1];
+      api().loadScore({
+        ...score,
+        staves: [
+          score.staves[0],
+          {
+            ...lower,
+            measures: [
+              ...lower.measures,
+              {
+                id: 'extra',
+                events: [
+                  {
+                    id: 'e1',
+                    duration: 'whole',
+                    dotted: false,
+                    notes: [{ id: 'n1', pitch: 'F3' }],
+                  },
+                ],
+              },
+            ],
+          },
+        ],
+        chordTrack: [...(score.chordTrack ?? []), { id: 'x', measure: 1, quant: 0, symbol: 'F' }],
+      });
+      xml = api().export('musicxml');
+    });
+    expect(xml.split('<harmony>').length - 1).toBe(2);
+    expect(xml.split('<measure ').length - 1).toBe(2);
+    expect(api().result).toMatchObject({ ok: true, status: 'info' });
+  });
+
   it('json export carries every chord and needs no warning', () => {
     const api = setup();
     let text = '';

@@ -11,6 +11,7 @@
  */
 import { Measure, Score, ScoreEvent, ScoreMetadata } from '@/types';
 import { DEFAULT_SCORE_METADATA } from '@/config';
+import { getMeasureCapacity } from '@/constants';
 import { sumQuants } from '@/utils/tuplet';
 import { createRestsForRange } from '@/utils/entry/insertion';
 
@@ -29,6 +30,36 @@ export const padMeasureForExport = (measure: Measure, capacity: number): ScoreEv
   if (deficit <= 0) return events; // full (or over) — nothing to pad
 
   return [...events, ...createRestsForRange(deficit)];
+};
+
+/**
+ * The events ABC writes for each bar of `score`.
+ *
+ * A pickup or unmetered bar has no fixed length, so one that a staff leaves empty is not padded:
+ * it would be written as nothing at all. An ABC reader counts bars by what is in them, so every
+ * later bar of that voice, and every chord symbol in it, would land one bar early. Such a bar is
+ * filled with rests for as long as the bar lasts in the other staves. A bar every staff leaves
+ * empty is still written as nothing, in all voices alike.
+ */
+export const abcBarEvents = (
+  score: Score
+): ((measure: Measure, measureIndex: number) => ScoreEvent[]) => {
+  const capacity = getMeasureCapacity(score.timeSignature || '4/4');
+  const staves = score.staves ?? [];
+  return (measure, measureIndex) => {
+    const events = padMeasureForExport(measure, capacity);
+    if (events.length > 0) return events;
+    const span = Math.max(
+      0,
+      ...staves.map((staff) => {
+        const { quants, partialTuplet } = sumQuants(staff.measures[measureIndex]?.events ?? []);
+        return partialTuplet ? 0 : quants;
+      })
+    );
+    const whole = Math.round(span);
+    // Rests are spelled on the 64th grid; a length off it is left to the bar's own content.
+    return whole > 0 && Math.abs(whole - span) < 1e-6 ? createRestsForRange(whole) : [];
+  };
 };
 
 /**

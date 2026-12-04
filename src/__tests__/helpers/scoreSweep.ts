@@ -74,7 +74,42 @@ export const sound = (): Score =>
 
 export type Path = (string | number)[];
 
-export const JUNK: unknown[] = [null, undefined, 42, -1, 1.5, 'x', '', true, [], {}, [null], [{}]];
+export const JUNK: unknown[] = [
+  null,
+  undefined,
+  42,
+  -1,
+  0,
+  1.5,
+  1e9,
+  'x',
+  '',
+  // Names every object answers to: a table lookup finds something that is not an entry.
+  'constructor',
+  '__proto__',
+  true,
+  [],
+  {},
+  [null],
+  [{}],
+];
+
+/**
+ * The same score as the editor itself saves it: stamped with the current schema version (so it
+ * is not migrated on the way in) and carrying a page layout, drawn in page view.
+ */
+export const paged = (): Score =>
+  ({
+    ...sound(),
+    schemaVersion: 2,
+    layout: {
+      pageSize: 'letter',
+      margins: 'normal',
+      staffSize: 60,
+      systemSpacing: 'normal',
+      viewMode: 'page',
+    },
+  }) as Score;
 
 export const pathsOf = (value: unknown, at: Path = []): Path[] => {
   if (typeof value !== 'object' || value === null) return [at];

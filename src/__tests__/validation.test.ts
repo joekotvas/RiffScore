@@ -3,6 +3,12 @@ import { ScoreEvent } from '../types';
 
 describe('Validation Utils', () => {
   describe('isValidPitch', () => {
+    it('needs an octave: a pitch class alone names no note to play', () => {
+      expect(isValidPitch('C')).toBe(false);
+      expect(isValidPitch('Bb')).toBe(false);
+      expect(isValidPitch('F#')).toBe(false);
+    });
+
     test('accepts valid scientific notation', () => {
       expect(isValidPitch('C4')).toBe(true);
       expect(isValidPitch('G#5')).toBe(true);

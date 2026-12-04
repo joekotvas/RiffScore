@@ -7,17 +7,25 @@
  * all: reading it throws, deep inside layout or an exporter, after it has already replaced the
  * live score. Such a score is refused whole, before migration and before any command runs.
  *
- * Musical problems in a well-formed score (an over-full bar, an incomplete tuplet, staves of
- * different lengths) are a different matter: the score loads so that it can be fixed, and
- * `validateScore` reports them as warnings.
+ * The rule for every field is the same: refuse what the editor cannot draw or export, accept
+ * what it can. Musical problems in a well-formed score (an over-full bar, an incomplete tuplet,
+ * staves of different lengths, a pitch that names no note) are a different matter: the score
+ * loads so that it can be fixed, and `validateScore` reports them as warnings.
  *
  * Deliberately NOT checked here: ids (a score without them draws, and has done so for hosts that
- * only display), and the values of key, meter and clef (unknown ones fall back to defaults).
+ * only display), and whether a key, clef or chord symbol is one the editor knows (unknown ones
+ * fall back to defaults or are drawn as written). A meter is checked only as far as it must be
+ * to be drawn and counted.
  *
  * @tested src/__tests__/scoreStructure.test.ts
  */
 import { Score, migrateScore } from '@/types';
+import { getMeasureCapacity } from '@/constants';
+import { DEFAULT_LAYOUT_CONFIG, MARGIN_PRESETS, PAGE_DIMENSIONS } from '@/config';
 import { findEventProblem, isBag, isCount } from './validation';
+
+const own = (table: object, key: unknown): boolean =>
+  typeof key === 'string' && Object.prototype.hasOwnProperty.call(table, key);
 
 /** An optional field that, when present, must be of `type`. */
 const optional = (
@@ -34,10 +42,54 @@ const optional = (
   return typeof value === type ? null : `${key} must be a ${type}`;
 };
 
-/** A meter the editor can draw and count: `'none'`, or two positive whole numbers as `n/d`. */
-const isMeter = (value: string): boolean => value === 'none' || /^[1-9]\d*\/[1-9]\d*$/.test(value);
+/**
+ * A name every object answers to (`constructor`, `toString`, `__proto__`). The editor looks keys,
+ * clefs and chord symbols up in tables, and such a name finds something that is not an entry.
+ */
+const isInheritedName = (value: unknown): boolean =>
+  typeof value === 'string' && value in Object.prototype;
 
-const findChordTrackProblem = (chordTrack: unknown): string | null => {
+/** A named field (key, clef) that, when present, must be a string and not an inherited name. */
+const name = (bag: Record<string, unknown>, key: string, kind: string): string | null =>
+  optional(bag, key, 'string') ??
+  (isInheritedName(bag[key]) ? `${key} "${String(bag[key])}" is not a ${kind}` : null);
+
+/** The longest bar the editor will hold: sixty-four whole notes. */
+const LONGEST_BAR = 64 * 64;
+
+/**
+ * Why a meter cannot be drawn or counted, or null. Drawing needs the two halves of `n/d`; an
+ * empty string and anything else with a slash in it falls back to 4/4 where it cannot be read.
+ */
+const findMeterProblem = (value: string): string | null => {
+  if (value === '' || value === 'none') return null;
+  if (!value.includes('/')) return 'timeSignature must be a meter such as "4/4", or "none"';
+  return getMeasureCapacity(value) > LONGEST_BAR
+    ? 'timeSignature is longer than sixty-four whole notes to the bar'
+    : null;
+};
+
+/** A page layout may leave fields out (they are filled in), but not name what does not exist. */
+const findLayoutProblem = (layout: Record<string, unknown>): string | null => {
+  const { pageSize, margins, staffSize } = layout;
+  if (pageSize !== undefined && !own(PAGE_DIMENSIONS, pageSize)) {
+    return `layout.pageSize must be one of ${Object.keys(PAGE_DIMENSIONS).join(', ')}`;
+  }
+  if (margins !== undefined && !own(MARGIN_PRESETS, margins)) {
+    return `layout.margins must be one of ${Object.keys(MARGIN_PRESETS).join(', ')}`;
+  }
+  if (
+    staffSize !== undefined &&
+    !(typeof staffSize === 'number' && Number.isFinite(staffSize) && staffSize > 0)
+  ) {
+    return 'layout.staffSize must be a number above zero';
+  }
+  const text =
+    optional(layout, 'systemSpacing', 'string') ?? optional(layout, 'viewMode', 'string');
+  return text ? `layout.${text}` : null;
+};
+
+const findChordTrackProblem = (chordTrack: unknown, placed: boolean): string | null => {
   if (chordTrack === undefined || chordTrack === null) return null;
   if (!Array.isArray(chordTrack)) return 'chordTrack must be an array';
   for (let c = 0; c < chordTrack.length; c++) {
@@ -45,11 +97,13 @@ const findChordTrackProblem = (chordTrack: unknown): string | null => {
     const at = `chordTrack[${c}]`;
     if (!isBag(chord)) return `${at} must be an object`;
     if (typeof chord.symbol !== 'string') return `${at}.symbol must be a string`;
+    if (isInheritedName(chord.symbol)) return `${at}.symbol is not a chord symbol`;
     if (typeof chord.quant !== 'number' || !Number.isFinite(chord.quant) || chord.quant < 0) {
       return `${at}.quant must be a number, zero or more`;
     }
-    // A chord with no `measure` is the old score-wide format; migration places it.
-    if (chord.measure !== undefined && !isCount(chord.measure)) {
+    // A chord with no `measure` is the old score-wide format; migration places it. A score
+    // already in the current format is not migrated, so there it must say where it is.
+    if ((placed || chord.measure !== undefined) && !isCount(chord.measure)) {
       return `${at}.measure must be a whole number, zero or more`;
     }
   }
@@ -68,13 +122,18 @@ export const findScoreStructureProblem = (score: unknown): string | null => {
   const header =
     optional(score, 'title', 'string') ??
     optional(score, 'timeSignature', 'string') ??
-    optional(score, 'keySignature', 'string') ??
+    name(score, 'keySignature', 'key') ??
     optional(score, 'bpm', 'number') ??
     optional(score, 'metadata', 'object') ??
     optional(score, 'layout', 'object');
   if (header) return header;
-  if (typeof score.timeSignature === 'string' && !isMeter(score.timeSignature)) {
-    return 'timeSignature must be a meter such as "4/4", or "none"';
+  if (typeof score.timeSignature === 'string') {
+    const meter = findMeterProblem(score.timeSignature);
+    if (meter) return meter;
+  }
+  if (isBag(score.layout)) {
+    const layout = findLayoutProblem(score.layout);
+    if (layout) return layout;
   }
   if (isBag(score.metadata)) {
     const metadata = score.metadata;
@@ -88,8 +147,7 @@ export const findScoreStructureProblem = (score: unknown): string | null => {
     const staff: unknown = score.staves[s];
     const staffAt = `staves[${s}]`;
     if (!isBag(staff)) return `${staffAt} must be an object`;
-    const staffHeader =
-      optional(staff, 'clef', 'string') ?? optional(staff, 'keySignature', 'string');
+    const staffHeader = name(staff, 'clef', 'clef') ?? name(staff, 'keySignature', 'key');
     if (staffHeader) return `${staffAt}.${staffHeader}`;
     if (!Array.isArray(staff.measures)) return `${staffAt}.measures must be an array`;
 
@@ -106,28 +164,58 @@ export const findScoreStructureProblem = (score: unknown): string | null => {
     }
   }
 
-  return findChordTrackProblem(score.chordTrack);
+  // Only an unstamped score goes through migration, which is what places an unplaced chord.
+  return findChordTrackProblem(score.chordTrack, typeof score.schemaVersion === 'number');
 };
 
 export type ExternalScore = { ok: true; score: Score } | { ok: false; error: string };
+
+const unreadable = (e: unknown): ExternalScore => ({
+  ok: false,
+  // Reading the input itself can throw: a getter, a proxy, a revoked object.
+  error: `could not be read (${e instanceof Error ? e.message : String(e)})`,
+});
+
+/** Migrate, check what migration made of it, and complete what may be left out. */
+const settle = (input: unknown): ExternalScore => {
+  const score = migrateScore(input as Partial<Score>);
+  // Migration can bring other parts of the input into the staves (a legacy top-level
+  // `measures`, a meter kept on the staff), so the result is checked, not only the input.
+  const problem = findScoreStructureProblem(score);
+  if (problem) return { ok: false, error: problem };
+  // A layout that leaves fields out (`{ viewMode: 'page' }`) is completed from the defaults:
+  // page view reads every field.
+  return {
+    ok: true,
+    score: score.layout
+      ? { ...score, layout: { ...DEFAULT_LAYOUT_CONFIG, ...score.layout } }
+      : score,
+  };
+};
 
 /**
  * Read a score handed in from outside. Returns it migrated to the current schema, or the reason
  * it cannot be held. Never throws, whatever it is given.
  */
 export const readExternalScore = (input: unknown): ExternalScore => {
-  const problem = findScoreStructureProblem(input);
-  if (problem) return { ok: false, error: problem };
   try {
-    const score = migrateScore(input);
-    // Migration can bring other parts of the input into the staves (a legacy top-level
-    // `measures`), so the result is checked as well.
-    const migrated = findScoreStructureProblem(score);
-    return migrated ? { ok: false, error: migrated } : { ok: true, score };
+    const problem = findScoreStructureProblem(input);
+    return problem ? { ok: false, error: problem } : settle(input);
   } catch (e) {
-    return {
-      ok: false,
-      error: `could not be read (${e instanceof Error ? e.message : String(e)})`,
-    };
+    return unreadable(e);
+  }
+};
+
+/**
+ * Read the score an editor starts from (`config.score`, `ScoreProvider initialScore`). It may be
+ * partial: migration supplies what is left out, so only what migration makes of it is checked.
+ * Never throws.
+ */
+export const readSeedScore = (input: unknown): ExternalScore => {
+  try {
+    if (!isBag(input)) return { ok: false, error: 'the score must be an object' };
+    return settle(input);
+  } catch (e) {
+    return unreadable(e);
   }
 };

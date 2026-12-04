@@ -17,7 +17,7 @@ export const isValidPitch = (pitch: string | null): boolean => {
 
   const n = Note.get(pitch);
   // Ensure it's not empty and has an octave (scientific notation)
-  return !n.empty && n.oct !== null;
+  return !n.empty && n.oct != null;
 };
 
 /**
@@ -255,6 +255,17 @@ export const validateScore = (score: Score): ScoreValidation => {
           reason: `${result.reason} (${result.quants}/${result.capacity} quants)`,
         });
       }
+      // A pitch that names no note is held (it is drawn and exported as a stand-in), but said.
+      const unreadable = measure.events
+        .flatMap((event) => event.notes)
+        .find((note) => typeof note.pitch === 'string' && !isValidPitch(note.pitch));
+      if (unreadable) {
+        errors.push({
+          staffIndex,
+          measureIndex,
+          reason: `pitch ${show(unreadable.pitch)} is not a note such as "C4"`,
+        });
+      }
     });
   });
 
@@ -277,7 +288,7 @@ const isKnownDuration = (value: unknown): value is string =>
   typeof value === 'string' && Object.prototype.hasOwnProperty.call(NOTE_TYPES, value);
 
 /** How a value reads in a message: short, and safe for anything a host might pass. */
-const show = (value: unknown): string => {
+export const show = (value: unknown): string => {
   if (typeof value === 'string') return `"${value.length > 40 ? `${value.slice(0, 40)}…` : value}"`;
   if (value === null || value === undefined) return String(value);
   if (Array.isArray(value)) return 'an array';
@@ -320,8 +331,10 @@ export const findEventProblem = (event: unknown): string | null => {
     // A rest carries no pitch; some hosts leave the field off altogether.
     const pitchless =
       note.pitch === null || (note.pitch === undefined && (note.isRest || event.isRest));
-    if (!pitchless && (typeof note.pitch !== 'string' || !isValidPitch(note.pitch))) {
-      return `notes[${n}].pitch ${show(note.pitch)} is not a pitch such as "C4"`;
+    // Any string is held: one that names no note is drawn and exported as a stand-in, and
+    // `validateScore` reports it. A pitch of another type cannot be read at all.
+    if (!pitchless && typeof note.pitch !== 'string') {
+      return `notes[${n}].pitch must be a string such as "C4"`;
     }
   }
   if (event.tuplet !== undefined && event.tuplet !== null) return findTupletProblem(event.tuplet);

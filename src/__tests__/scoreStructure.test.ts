@@ -3,13 +3,17 @@
  * anything. The sweep at the end swaps every value in a sound score for junk, one at a time:
  * each mutant is either refused or can be validated and exported without anything throwing.
  */
-import { findScoreStructureProblem, readExternalScore } from '../utils/scoreStructure';
+import {
+  findScoreStructureProblem,
+  readExternalScore,
+  readSeedScore,
+} from '../utils/scoreStructure';
 import { validateScore } from '../utils/validation';
 import { generateABC } from '../exporters/abcExporter';
 import { generateMusicXML } from '../exporters/musicXmlExporter';
 import { getValidChordQuants } from '../services/chord/ChordQuants';
 import { importScoreText, importScoreData } from '../importers';
-import { JUNK, event, mutate, pathsOf, sound } from './helpers/scoreSweep';
+import { JUNK, event, mutate, paged, pathsOf, sound } from './helpers/scoreSweep';
 
 const withStaff = (staff: unknown) => ({ ...sound(), staves: [staff] });
 const withMeasure = (measure: unknown) =>
@@ -51,6 +55,34 @@ describe('findScoreStructureProblem', () => {
       { ...sound(), timeSignature: 'common' },
       'timeSignature must be a meter such as "4/4", or "none"',
     ],
+    [{ ...sound(), timeSignature: '4' }, 'timeSignature must be a meter such as "4/4", or "none"'],
+    [
+      { ...sound(), timeSignature: '99999999/4' },
+      'timeSignature is longer than sixty-four whole notes to the bar',
+    ],
+    [{ ...sound(), keySignature: 'constructor' }, 'keySignature "constructor" is not a key'],
+    [{ ...sound(), keySignature: 42 }, 'keySignature must be a string'],
+    [
+      { ...sound(), staves: [{ ...sound().staves[0], clef: 'valueOf' }] },
+      'staves[0].clef "valueOf" is not a clef',
+    ],
+    [
+      { ...sound(), chordTrack: [{ measure: 0, quant: 0, symbol: '__proto__' }] },
+      'chordTrack[0].symbol is not a chord symbol',
+    ],
+    [{ ...sound(), layout: 'page' }, 'layout must be an object'],
+    [{ ...sound(), layout: { pageSize: 'legal' } }, 'layout.pageSize must be one of letter, a4'],
+    [
+      { ...sound(), layout: { margins: 'none' } },
+      'layout.margins must be one of narrow, normal, wide',
+    ],
+    [{ ...sound(), layout: { staffSize: 0 } }, 'layout.staffSize must be a number above zero'],
+    [{ ...sound(), layout: { viewMode: 3 } }, 'layout.viewMode must be a string'],
+    [
+      // Stamped as current, so migration will not place this chord: it must say where it is.
+      { ...sound(), schemaVersion: 2, chordTrack: [{ quant: 64, symbol: 'C' }] },
+      'chordTrack[0].measure must be a whole number, zero or more',
+    ],
     [{ ...sound(), metadata: { title: 7 } }, 'metadata.title must be a string'],
     [{ ...sound(), chordTrack: {} }, 'chordTrack must be an array'],
     [{ ...sound(), chordTrack: [null] }, 'chordTrack[0] must be an object'],
@@ -76,12 +108,11 @@ describe('findScoreStructureProblem', () => {
     [{ id: 'e', duration: 'quarter', notes: [null] }, 'notes[0] must be an object'],
     [
       { id: 'e', duration: 'quarter', notes: [{ id: 'n' }] },
-      'notes[0].pitch undefined is not a pitch such as "C4"',
+      'notes[0].pitch must be a string such as "C4"',
     ],
-    [event('e', 'quarter', ['H4']), 'notes[0].pitch "H4" is not a pitch such as "C4"'],
     [
       { id: 'e', duration: 'quarter', notes: [{ id: 'n', pitch: 60 }] },
-      'notes[0].pitch 60 is not a pitch such as "C4"',
+      'notes[0].pitch must be a string such as "C4"',
     ],
     [event('e', 'eighth', ['C4'], { tuplet: 'triplet' }), 'tuplet must be an object'],
     [
@@ -106,8 +137,32 @@ describe('findScoreStructureProblem', () => {
     );
   });
 
-  it.each(['4/4', '6/8', '12/8', '5/4', 'none'])('accepts the meter %s', (timeSignature) => {
-    expect(findScoreStructureProblem({ ...sound(), timeSignature })).toBeNull();
+  // Everything the editor has drawn and counted so far, odd spellings included: where a meter
+  // cannot be read it falls back to 4/4. `setTimeSignature` stores these as given, so a score
+  // the editor saved must open again.
+  it.each(['4/4', '6/8', '12/8', '5/4', 'none', '', '4/4 ', ' 4/4', '04/4', '3+2/8', '0/4', '4/3'])(
+    'accepts the meter %j',
+    (timeSignature) => {
+      expect(findScoreStructureProblem({ ...sound(), timeSignature })).toBeNull();
+    }
+  );
+
+  // A pitch that names no note is a musical problem, not a broken shape: the editor draws and
+  // exports a stand-in, as it always has, and `validateScore` says so. The setters can store
+  // one (`setPitch('H4')`), and a score the editor saved must open again.
+  it.each(['H4', 'undefined4', 'C', 'banana', ''])('holds the pitch %j and reports it', (pitch) => {
+    const score = withEvent(event('e', 'whole', [pitch]));
+    expect(findScoreStructureProblem(score)).toBeNull();
+    const read = readExternalScore(score);
+    expect(read.ok && validateScore(read.score).errors.map((error) => error.reason)).toEqual([
+      `pitch "${pitch}" is not a note such as "C4"`,
+    ]);
+  });
+
+  it('accepts a layout that leaves fields out, and one that is complete', () => {
+    expect(findScoreStructureProblem({ ...sound(), layout: {} })).toBeNull();
+    expect(findScoreStructureProblem({ ...sound(), layout: { viewMode: 'page' } })).toBeNull();
+    expect(findScoreStructureProblem(paged())).toBeNull();
   });
 
   it('lets a rest go without a pitch field, on the note or on the event', () => {
@@ -138,6 +193,44 @@ describe('readExternalScore', () => {
     expect(read).toEqual({ ok: false, error: 'staves[0].measures[0].events must be an array' });
   });
 
+  it('completes a layout that leaves fields out', () => {
+    const read = readExternalScore({ ...sound(), layout: { viewMode: 'page' } });
+    expect(read.ok && read.score.layout).toEqual({
+      pageSize: 'letter',
+      margins: 'normal',
+      staffSize: 60,
+      systemSpacing: 'normal',
+      viewMode: 'page',
+    });
+    const none = readExternalScore(sound());
+    expect(none.ok && 'layout' in none.score).toBe(false);
+  });
+
+  it('checks a meter that migration lifts from the staff to the score', () => {
+    const [upper, lower] = sound().staves;
+    const read = readExternalScore({
+      ...sound(),
+      timeSignature: null,
+      staves: [{ ...upper, timeSignature: 'banana' }, lower],
+    });
+    expect(read).toEqual({
+      ok: false,
+      error: 'timeSignature must be a meter such as "4/4", or "none"',
+    });
+  });
+
+  it('does not throw when reading the input itself throws', () => {
+    const hostile = {
+      get staves(): never {
+        throw new Error('no entry');
+      },
+    };
+    expect(readExternalScore(hostile)).toEqual({
+      ok: false,
+      error: 'could not be read (no entry)',
+    });
+  });
+
   it('keeps musical problems out of it: an over-full bar is still a score', () => {
     const overfull = withMeasure({
       id: 'm',
@@ -149,7 +242,26 @@ describe('readExternalScore', () => {
   });
 });
 
+describe('readSeedScore', () => {
+  it('lets a seed leave out what migration supplies', () => {
+    const read = readSeedScore({ title: 'Only a title' });
+    expect(read.ok && read.score.staves.length).toBeGreaterThan(0);
+  });
+
+  it('refuses a seed the editor cannot hold, and never throws', () => {
+    expect(readSeedScore({ staves: [{}] }).ok).toBe(false);
+    expect(readSeedScore({ ...sound(), chordTrack: [null] }).ok).toBe(false);
+    expect(readSeedScore(null).ok).toBe(false);
+    expect(readSeedScore('a score').ok).toBe(false);
+  });
+});
+
 describe('JSON import', () => {
+  it.each([null, undefined, 42, {}, []])('does not throw when handed %j for text', (text) => {
+    expect(importScoreText(text as never)).toMatchObject({ ok: false });
+    expect(importScoreText(text as never, 'abc')).toMatchObject({ ok: false });
+  });
+
   it.each([
     [{ staves: [{}] }, 'staves[0].measures must be an array'],
     [
@@ -175,8 +287,11 @@ describe('JSON import', () => {
   });
 });
 
-describe('every value swapped for junk', () => {
-  const paths = pathsOf(sound());
+describe.each([
+  ['a score as a host writes it', sound],
+  ['a score as the editor saves it, stamped and in page view', paged],
+])('every value swapped for junk in %s', (_name, fixture) => {
+  const paths = pathsOf(fixture());
 
   it('covers the whole score', () => {
     expect(paths.length).toBeGreaterThan(100);
@@ -187,7 +302,7 @@ describe('every value swapped for junk', () => {
     let accepted = 0;
     for (const path of paths) {
       for (const junk of JUNK) {
-        const mutant = mutate(sound(), path, junk);
+        const mutant = mutate(fixture(), path, junk);
         const where = `${path.join('.')} = ${JSON.stringify(junk)}`;
         let read: ReturnType<typeof readExternalScore>;
         try {

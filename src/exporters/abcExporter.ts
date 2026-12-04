@@ -1,5 +1,5 @@
-import { NOTE_TYPES, KEY_SIGNATURES, getMeasureCapacity } from '@/constants';
-import { metadataForExport, padMeasureForExport } from './exportNormalize';
+import { NOTE_TYPES, KEY_SIGNATURES } from '@/constants';
+import { abcBarEvents, metadataForExport } from './exportNormalize';
 import { chordExportPlan } from './chordPlacement';
 import {
   getActiveStaff,
@@ -85,9 +85,9 @@ const meterForQuants = (quants: number): string | null => {
   return `${numerator / divisor}/${NOTE_TYPES.whole.duration / divisor}`;
 };
 
-const pickupMeterForMeasure = (measure: Measure): string | null => {
-  if (!measure.isPickup) return null;
-  const { quants, partialTuplet } = sumQuants(measure.events);
+/** The meter a pickup bar is written under: the length of what is written in it. */
+const pickupMeterFor = (events: ScoreEvent[]): string | null => {
+  const { quants, partialTuplet } = sumQuants(events);
   if (partialTuplet) return null;
   return meterForQuants(quants);
 };
@@ -138,8 +138,11 @@ export const generateABC = (score: Score, bpm: number): string => {
 
   // Each chord symbol goes to the first voice that starts a note or rest on its beat: the top
   // voice whenever it can carry it, otherwise the voice that has the beat (see chordPlacement).
-  const measureCapacity = getMeasureCapacity(timeSig);
   const chordPlan = chordExportPlan(score, 'abc');
+  // What is written for each bar: under-full bars padded with rests (#242), and a pickup or
+  // unmetered bar this voice leaves empty filled to the length it has in the other voices, so
+  // that every voice has the same bars. Never mutates state.
+  const barEvents = abcBarEvents(score);
 
   const metadata = metadataForExport(score);
 
@@ -185,10 +188,13 @@ export const generateABC = (score: Score, bpm: number): string => {
     staff.measures.forEach((measure: Measure, measureIndex: number) => {
       // Track local quant position within the measure
       let localQuant = 0;
+      const events = barEvents(measure, measureIndex);
       const isPickup = measure.isPickup === true && measureIndex === 0;
-      const pickupMeter = isPickup ? pickupMeterForMeasure(measure) : null;
+      const pickupMeter = isPickup ? pickupMeterFor(events) : null;
       const shouldRestoreMeter =
-        measureIndex === 1 && staff.measures[0]?.isPickup === true && pickupMeterForMeasure(staff.measures[0]) != null;
+        measureIndex === 1 &&
+        staff.measures[0]?.isPickup === true &&
+        pickupMeterFor(barEvents(staff.measures[0], 0)) != null;
 
       // Measure-local accidental ledger: accidentals persist to the barline and
       // are cancelled with '='; reset for every new measure.
@@ -200,8 +206,7 @@ export const generateABC = (score: Score, bpm: number): string => {
         abc += `[M:${timeSig}]`;
       }
 
-      // Pad an under-full bar with trailing rests for valid output (#242); never mutates state.
-      padMeasureForExport(measure, measureCapacity).forEach((event: ScoreEvent, eventIndex: number) => {
+      events.forEach((event: ScoreEvent, eventIndex: number) => {
         // Calculate Duration
         let durationString = '';
         const base = NOTE_TYPES[event.duration]?.abcDuration || '';

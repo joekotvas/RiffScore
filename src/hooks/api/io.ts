@@ -6,8 +6,7 @@ import { validateScore } from '@/utils/validation';
 import { readExternalScore } from '@/utils/scoreStructure';
 import { generateABC } from '@/exporters/abcExporter';
 import { generateMusicXML } from '@/exporters/musicXmlExporter';
-import { chordExportPlan } from '@/exporters/chordPlacement';
-import { toDisplayMeasureNumber } from '@/utils/measureIndex';
+import { exportWarnings } from '@/exporters/exportWarnings';
 import { IMPORT_FORMAT_LABELS, importScoreData } from '@/importers';
 import { generateStaves } from '@/utils/generateScore';
 import { refuse } from '@/refusals';
@@ -52,7 +51,8 @@ export const createIOMethods = (
         return this;
       }
 
-      dispatch(new LoadScoreCommand(newScore));
+      // What was checked is what is loaded: the migrated copy, not the caller's object again.
+      dispatch(new LoadScoreCommand(read.score));
       // A wholesale replace invalidates any pending undo-restore stash — its coord belongs to the
       // old score, and a loaded score may reuse authored ids that would spuriously resolve (#257).
       ctx.selectionEngine.clearPendingRestore();
@@ -192,13 +192,9 @@ export const createIOMethods = (
           return ''; // Fail-safe: return empty string
         }
 
-        // A chord symbol on a beat where no staff starts a note or rest has nowhere to go in
-        // ABC or MusicXML. The export still succeeds, but it says what it left out.
-        const omitted = format === 'json' ? [] : chordExportPlan(score, format).unplaced;
-        const warnings = omitted.map(
-          (chord) =>
-            `Chord symbol "${chord.symbol}" in bar ${toDisplayMeasureNumber(chord.measure)} is not on the start of a note or rest and was left out`
-        );
+        // A chord symbol ABC or MusicXML has no place for is not written. The export still
+        // succeeds, but it says what it left out.
+        const warnings = format === 'json' ? [] : exportWarnings(score, format);
         setResult(
           warnings.length === 0
             ? {

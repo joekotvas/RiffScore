@@ -291,6 +291,9 @@ const parseChordForMusicXML = (
 /**
  * Generate MusicXML <harmony> element for a chord symbol.
  */
+/** Whether a chord symbol can be written as a `<harmony>`: one that cannot is left out. */
+export const canWriteHarmony = (symbol: string): boolean => parseChordForMusicXML(symbol) !== null;
+
 const generateHarmonyElement = (chord: ChordSymbol): string => {
   const parsed = parseChordForMusicXML(chord.symbol);
   if (!parsed) return '';
@@ -587,9 +590,11 @@ export const generateMusicXML = (score: Score): string => {
   // the part-list wraps it in a braced <part-group>.
   const isGrandStaff = staves.length >= 2;
 
-  // The number of measures is taken from staff 0 (all staves share the same
-  // measure timeline in the grand-staff model).
-  const measureCount = staves[0]?.measures.length ?? 0;
+  // All staves share one measure timeline. A score whose staves differ in length still loads (it
+  // is reported, not refused), so the longest staff sets the count: a bar a shorter staff does
+  // not have is written as a whole-bar rest there, never dropped with the music and chord
+  // symbols the other staves have in it.
+  const measureCount = Math.max(0, ...staves.map((staff) => staff.measures.length));
 
   // PICKUP / ANACRUSIS: a leading isPickup measure is emitted as
   // <measure number="0" implicit="yes"> and the following measures are numbered

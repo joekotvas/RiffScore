@@ -113,6 +113,23 @@ const deepFreeze = <T>(value: T): T => {
 
 const count = (text: string, piece: string) => text.split(piece).length - 1;
 
+/** How many times each symbol appears, for comparing what was written with what was asked. */
+const tally = (symbols: string[]) =>
+  symbols.reduce<Record<string, number>>((seen, symbol) => {
+    seen[symbol] = (seen[symbol] ?? 0) + 1;
+    return seen;
+  }, {});
+
+/** The sounding notes of each bar of each staff: value, dot and pitch, rests left out. */
+const notesByBar = (score: Score) =>
+  score.staves.map((staff) =>
+    staff.measures.map((measure) =>
+      measure.events
+        .filter((event) => !event.isRest)
+        .map((event) => `${event.duration}${event.dotted ? '.' : ''} ${event.notes[0].pitch}`)
+    )
+  );
+
 // --- The reported case -------------------------------------------------------------------------
 
 describe('a chord on a beat only the lower staff starts', () => {
@@ -272,6 +289,56 @@ const CASES: [string, Score][] = [
     ),
   ],
   [
+    'a pickup on a different grid in each staff',
+    scoreOf(
+      [
+        ['q', 'w', 'h h'],
+        ['e e', 'q q q q', 'w'],
+      ],
+      { pickup: true }
+    ),
+  ],
+  [
+    'a pickup the lower staff leaves empty',
+    scoreOf(
+      [
+        ['q', 'w', 'w'],
+        ['', 'q q q q', 'h h'],
+      ],
+      { pickup: true }
+    ),
+  ],
+  [
+    'a pickup the top staff leaves empty',
+    scoreOf(
+      [
+        ['', 'w', 'w'],
+        ['q', 'q q q q', 'h h'],
+      ],
+      { pickup: true }
+    ),
+  ],
+  [
+    'no meter',
+    scoreOf(
+      [
+        ['q q', 'w'],
+        ['h', 'h h'],
+      ],
+      { meter: 'none' }
+    ),
+  ],
+  [
+    'no meter, with a bar the lower staff leaves empty',
+    scoreOf(
+      [
+        ['q q', 'w'],
+        ['', 'h h'],
+      ],
+      { meter: 'none' }
+    ),
+  ],
+  [
     'three in a bar',
     scoreOf(
       [
@@ -286,14 +353,15 @@ const CASES: [string, Score][] = [
 describe.each(CASES)('%s', (_name, score) => {
   const expected = anchors(score.chordTrack);
 
-  it('is a sound score with chords on beats below the top staff', () => {
+  it('is a sound score with a chord on every beat that allows one', () => {
     expect(validateScore(score).valid).toBe(true);
     expect(expected.length).toBeGreaterThan(0);
   });
 
   it('writes every chord exactly once in ABC', () => {
     const abc = generateABC(score, score.bpm);
-    expect(count(abc, '"')).toBe(expected.length * 2);
+    const written = [...abc.matchAll(/"([^"]*)"/g)].map((match) => match[1]);
+    expect(tally(written)).toEqual(tally(expected.map(([, , symbol]) => symbol)));
   });
 
   it('writes every chord exactly once in MusicXML', () => {
@@ -309,6 +377,14 @@ describe.each(CASES)('%s', (_name, score) => {
     const result = parseMusicXML(generateMusicXML(score));
     expect(result.ok && anchors(result.score.chordTrack)).toEqual(expected);
     expect(result.warnings.filter((w) => w.includes('Chord symbols'))).toEqual([]);
+  });
+
+  it.each([
+    ['ABC', (s: Score) => parseABC(generateABC(s, s.bpm))],
+    ['MusicXML', (s: Score) => parseMusicXML(generateMusicXML(s))],
+  ] as const)('keeps every note in its own bar through %s', (_format, roundTrip) => {
+    const result = roundTrip(score);
+    expect(result.ok && notesByBar(result.score)).toEqual(notesByBar(score));
   });
 
   it('does not touch the score it exports', () => {
@@ -331,5 +407,73 @@ describe('an empty top staff bar', () => {
     const xml = generateMusicXML(score);
     expect(count(xml, '<harmony>')).toBe(1);
     expect(xml.indexOf('<harmony>')).toBeLessThan(xml.indexOf('<rest'));
+  });
+});
+
+describe('an empty pickup bar in one voice', () => {
+  // Written as nothing, it would vanish from that voice and pull every later bar one bar early.
+  const score = scoreOf(
+    [
+      ['q', 'w', 'w'],
+      ['', 'q q q q', 'h h'],
+    ],
+    { pickup: true }
+  );
+
+  it('is written in ABC as rests of the pickup length, under the pickup meter', () => {
+    const lower = generateABC(score, score.bpm).split('V:2')[1];
+    expect(lower).toMatch(/\[M:1\/4\]z \| \[M:4\/4\]/);
+  });
+
+  it('leaves a chord of the next bar in the next bar', () => {
+    const result = parseABC(generateABC(score, score.bpm));
+    const second = anchors(score.chordTrack).filter(([measure]) => measure === 1);
+    expect(second.length).toBe(4);
+    expect(
+      result.ok && anchors(result.score.chordTrack).filter(([measure]) => measure === 1)
+    ).toEqual(second);
+  });
+});
+
+describe('staves of different lengths', () => {
+  // Not a sound score, but one that loads (with a warning), so one that can be exported.
+  const score = scoreOf([['w'], ['q q q q', 'h h', 'q q h']]);
+  const expected = anchors(score.chordTrack);
+
+  it('has chords in bars only the lower staff has', () => {
+    expect(expected.filter(([measure]) => measure > 0).length).toBe(5);
+  });
+
+  it('writes every bar and every chord in MusicXML', () => {
+    const xml = generateMusicXML(score);
+    expect(count(xml, '<measure ')).toBe(3);
+    expect(count(xml, '<harmony>')).toBe(expected.length);
+    const result = parseMusicXML(xml);
+    expect(result.ok && anchors(result.score.chordTrack)).toEqual(expected);
+    expect(result.ok && notesByBar(result.score)[1]).toEqual(notesByBar(score)[1]);
+  });
+
+  it('round-trips every chord through ABC', () => {
+    const result = parseABC(generateABC(score, score.bpm));
+    expect(result.ok && anchors(result.score.chordTrack)).toEqual(expected);
+  });
+});
+
+describe('two chords on one beat', () => {
+  const score: Score = {
+    ...scoreOf([['w'], ['q q h']]),
+    chordTrack: [
+      { id: 'a', measure: 0, quant: 16, symbol: 'C' },
+      { id: 'b', measure: 0, quant: 16, symbol: 'Am' },
+    ],
+  };
+
+  it('writes the later one and names the earlier one as displaced', () => {
+    const plan = planChordExport(score, (measure) => padMeasureForExport(measure, 64), 'nothing');
+    expect(plan.chordAt(1, 0, 16)?.id).toBe('b');
+    expect(plan.displaced.map((chord) => chord.id)).toEqual(['a']);
+    expect(plan.unplaced).toEqual([]);
+    expect(generateABC(score, score.bpm)).toContain('"Am"');
+    expect(generateABC(score, score.bpm)).not.toContain('"C"');
   });
 });

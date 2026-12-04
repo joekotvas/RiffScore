@@ -1023,7 +1023,10 @@ const ScoreCanvas: React.FC<ScoreCanvasProps> = ({
               max: isBottom ? CLAMP_LIMITS.OUTER_BOTTOM : STAFF_HEIGHT + CLAMP_LIMITS.INNER_OFFSET,
             };
 
-            const systemMeasures = system.measures.map((idx) => staff.measures[idx]);
+            // A staff shorter than the others (such a score loads, with a warning, so that it
+            // can be fixed) has no bar for some of this system's indices: it draws the bars it has.
+            const systemIndices = system.measures.filter((idx) => staff.measures[idx]);
+            const systemMeasures = systemIndices.map((idx) => staff.measures[idx]);
 
             return (
               <g
@@ -1037,7 +1040,7 @@ const ScoreCanvas: React.FC<ScoreCanvasProps> = ({
                   keySignature={keySignature}
                   timeSignature={timeSignature}
                   measures={systemMeasures}
-                  measureIndices={system.measures}
+                  measureIndices={systemIndices}
                   allMeasures={staff.measures}
                   staffLayout={layout.staves[staffIndex]}
                   baseY={CONFIG.baseY}

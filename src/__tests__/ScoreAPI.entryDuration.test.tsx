@@ -9,7 +9,7 @@ import { ScoreProvider } from '../context/ScoreContext';
 import { ThemeProvider } from '../context/ThemeContext';
 import { DEFAULT_RIFF_CONFIG, Score } from '../types';
 import { getNoteDuration } from '../utils/core';
-import { parseDuration } from '../utils/validation';
+import { validateScore } from '../utils/validation';
 
 const setup = () => {
   const wrapper = ({ children }: { children: React.ReactNode }) => (
@@ -151,18 +151,15 @@ describe('ScoreAPI entry durations', () => {
       expect(totalQuants(api().getScore())).toBe(quants);
     });
 
-    it.each(CANONICAL.slice(0, 6))(
-      'stores a dotted %s at one and a half times its length',
-      (name, quants) => {
-        const api = setup();
-        act(() => {
-          if (method === 'addNote') api().addNote('C4', name, true);
-          else api().addRest(name, true);
-        });
-        expect(api().result.ok).toBe(true);
-        expect(totalQuants(api().getScore())).toBe(quants * 1.5);
-      }
-    );
+    it.each(CANONICAL)('stores a dotted %s at one and a half times its length', (name, quants) => {
+      const api = setup();
+      act(() => {
+        if (method === 'addNote') api().addNote('C4', name, true);
+        else api().addRest(name, true);
+      });
+      expect(api().result.ok).toBe(true);
+      expect(totalQuants(api().getScore())).toBe(quants * 1.5);
+    });
 
     it('keeps the full length when the value runs over the barline', () => {
       const api = setup();
@@ -172,6 +169,18 @@ describe('ScoreAPI entry durations', () => {
       });
       expect(api().result.ok).toBe(true);
       expect(totalQuants(api().getScore())).toBe(32 + 64);
+    });
+
+    it('keeps the full length when what is left after the barline is not one note value', () => {
+      const api = setup();
+      act(() => {
+        // 24 quants of room: the whole note leaves 40 for the next bar, a half tied to an eighth.
+        api().addRest('half').addRest('eighth');
+        add(api(), 'whole');
+      });
+      expect(api().result.ok).toBe(true);
+      expect(totalQuants(api().getScore())).toBe(32 + 8 + 64);
+      expect(durations(api().getScore())[1]).toEqual(['half', 'eighth']);
     });
 
     it('stores shorthand under its canonical name', () => {
@@ -221,28 +230,322 @@ describe('ScoreAPI entry durations', () => {
     expect(api().getScore()).toBe(score);
   });
 
-  it('setDuration accepts everything the entry methods accept', () => {
-    const names = [
-      'whole',
-      'half',
-      'quarter',
-      'eighth',
-      'sixteenth',
-      'thirtysecond',
-      'sixtyfourth',
+  describe('setDuration', () => {
+    const SPELLINGS: [string, string][] = [
+      ...CANONICAL.map(([name]): [string, string] => [name, name]),
+      ['w', 'whole'],
+      ['h', 'half'],
+      ['q', 'quarter'],
+      ['8n', 'eighth'],
+      ['16th', 'sixteenth'],
+      ['32nd', 'thirtysecond'],
+      ['64n', 'sixtyfourth'],
+      [' Quarter ', 'quarter'],
     ];
-    names.forEach((name) => expect(parseDuration(name)).toBe(name));
 
-    const api = setup();
-    act(() => {
-      api().addNote('C4', 'quarter').select(0, 0, 0).setDuration('sixtyfourth');
+    it.each(SPELLINGS)('takes %j and stores %s', (spelling, canonical) => {
+      const api = setup();
+      act(() => {
+        api().addNote('C4', 'sixtyfourth');
+      });
+      act(() => {
+        api().select(0, 0, 0).setDuration(spelling);
+      });
+      expect(api().result).toMatchObject({ ok: true, details: { duration: canonical } });
+      expect(durations(api().getScore())[0]).toEqual([canonical]);
     });
-    expect(api().result.ok).toBe(true);
-    expect(durations(api().getScore())[0]).toEqual(['sixtyfourth']);
 
-    act(() => {
-      api().setDuration('banana');
+    it('refuses what the entry methods refuse', () => {
+      const api = setup();
+      act(() => {
+        api().addNote('C4', 'quarter').select(0, 0, 0).setDuration('banana');
+      });
+      expect(api().result).toMatchObject({ ok: false, code: 'INVALID_DURATION' });
+      expect(durations(api().getScore())[0]).toEqual(['quarter']);
     });
-    expect(api().result).toMatchObject({ ok: false, code: 'INVALID_DURATION' });
+
+    it('sees the note added earlier in the same chain when it checks the bar', () => {
+      const api = setup();
+      act(() => {
+        // One tick: the render-time copy of the score does not have the two notes yet.
+        api().addNote('C4', 'quarter').addNote('D4', 'half').select(0, 0, 0).setDuration('whole');
+      });
+      expect(api().result).toMatchObject({ ok: false, code: 'DURATION_OVERFLOW' });
+      expect(durations(api().getScore())[0]).toEqual(['quarter', 'half']);
+    });
+  });
+
+  describe('updateEvent', () => {
+    it('refuses an unknown duration instead of storing it', () => {
+      const api = setup();
+      act(() => {
+        api().addNote('C4', 'quarter').select(0, 0, 0).updateEvent({ duration: 'banana' });
+      });
+      expect(api().result).toMatchObject({ ok: false, code: 'INVALID_DURATION' });
+      expect(durations(api().getScore())[0]).toEqual(['quarter']);
+      let xml = '';
+      act(() => {
+        xml = api().export('musicxml');
+      });
+      expect(xml).toContain('<type>quarter</type>');
+    });
+
+    it('stores shorthand under its canonical name', () => {
+      const api = setup();
+      act(() => {
+        api().addNote('C4', 'quarter').select(0, 0, 0).updateEvent({ duration: 'h' });
+      });
+      expect(api().result.ok).toBe(true);
+      expect(durations(api().getScore())[0]).toEqual(['half']);
+    });
+
+    it('refuses a duration that is not a string', () => {
+      const api = setup();
+      act(() => {
+        api()
+          .addNote('C4', 'quarter')
+          .select(0, 0, 0)
+          .updateEvent({ duration: 42 as unknown as string });
+      });
+      expect(api().result).toMatchObject({ ok: false, code: 'INVALID_DURATION' });
+      expect(durations(api().getScore())[0]).toEqual(['quarter']);
+    });
+  });
+
+  describe('updateEvent with props that would leave an event the editor cannot hold', () => {
+    const BAD: [string, unknown, string][] = [
+      ['no notes', { notes: [] }, 'has no notes and is not a rest'],
+      ['notes that are not a list', { notes: null }, 'notes must be an array'],
+      ['a tuplet in words', { tuplet: 'triplet' }, 'tuplet must be an object'],
+      [
+        'a tuplet of nothing',
+        { tuplet: { ratio: [0, 0], groupSize: 0, position: 9 } },
+        'tuplet.ratio must be two positive whole numbers',
+      ],
+      [
+        'a pitch that is a number',
+        { notes: [{ id: 'n', pitch: 60 }] },
+        'notes[0].pitch must be a string such as "C4"',
+      ],
+    ];
+
+    it.each(BAD)('refuses %s and changes nothing', (_name, props, reason) => {
+      const api = setup();
+      act(() => {
+        api().addNote('C4', 'quarter');
+      });
+      const score = api().getScore();
+      act(() => {
+        api()
+          .select(0, 0, 0)
+          .updateEvent(props as never);
+      });
+      expect(api().result).toMatchObject({
+        ok: false,
+        method: 'updateEvent',
+        code: 'INVALID_EVENT',
+        message: `Invalid event: ${reason}`,
+      });
+      expect(api().getScore()).toBe(score);
+    });
+
+    it.each([null, undefined, 'dotted', 42])('refuses props of %j without throwing', (props) => {
+      const api = setup();
+      act(() => {
+        api().addNote('C4', 'quarter');
+      });
+      const score = api().getScore();
+      expect(() =>
+        act(() => {
+          api()
+            .select(0, 0, 0)
+            .updateEvent(props as never);
+        })
+      ).not.toThrow();
+      expect(api().result).toMatchObject({ ok: false, code: 'INVALID_EVENT' });
+      expect(api().getScore()).toBe(score);
+    });
+
+    it('still takes the props it is for', () => {
+      const api = setup();
+      act(() => {
+        api().addNote('C4', 'quarter').select(0, 0, 0).updateEvent({ dotted: true });
+      });
+      expect(api().result.ok).toBe(true);
+      expect(api().getScore().staves[0].measures[0].events[0].dotted).toBe(true);
+    });
+  });
+
+  describe('a pitch with no octave', () => {
+    it.each(['C', 'Bb', 'F#'])('%s is refused by addNote: it names no note to play', (pitch) => {
+      const api = setup();
+      const score = api().getScore();
+      act(() => {
+        api().addNote(pitch, 'quarter');
+      });
+      expect(api().result).toMatchObject({ ok: false, code: 'INVALID_PITCH' });
+      expect(api().getScore()).toBe(score);
+    });
+  });
+
+  describe('values no string conversion can show', () => {
+    const HOSTILE: [string, unknown][] = [
+      ['an object with no prototype', Object.create(null)],
+      ['a symbol', Symbol('quarter')],
+      [
+        'an object whose toString throws',
+        {
+          toString() {
+            throw new Error('no');
+          },
+        },
+      ],
+    ];
+
+    it.each(HOSTILE)('%s is refused by every method, not thrown', (_name, value) => {
+      const api = setup();
+      act(() => {
+        api().addNote('C4', 'quarter');
+      });
+      const before = durations(api().getScore());
+      const bad = value as string;
+      const calls = [
+        () => api().addNote('D4', bad),
+        () => api().addRest(bad),
+        () => api().select(0, 0, 0).setDuration(bad),
+        () => api().select(0, 0, 0).updateEvent({ duration: bad }),
+      ];
+      for (const call of calls) {
+        expect(() =>
+          act(() => {
+            call();
+          })
+        ).not.toThrow();
+        expect(api().result).toMatchObject({ ok: false, code: 'INVALID_DURATION' });
+        expect(durations(api().getScore())).toEqual(before);
+      }
+    });
+  });
+
+  describe('a value that runs over the barline', () => {
+    const METERS: [string, number][] = [
+      ['4/4', 64],
+      ['3/4', 48],
+      ['6/8', 48],
+      ['2/4', 32],
+    ];
+    /** Every length one event can spell on the 64th grid, plain and dotted. */
+    const VALUES = CANONICAL.flatMap(([name, quants]): [string, boolean, number][] =>
+      quants > 1
+        ? [
+            [name, false, quants],
+            [name, true, quants * 1.5],
+          ]
+        : [[name, false, quants]]
+    );
+
+    it.each(METERS)(
+      'is written at its full length from every position in %s',
+      (meter, capacity) => {
+        const failures: string[] = [];
+        for (const isRest of [false, true]) {
+          for (const mode of ['overwrite', 'insert'] as const) {
+            for (let offset = 0; offset < capacity; offset++) {
+              for (const [name, dotted, quants] of VALUES) {
+                const api = setup();
+                act(() => {
+                  api().setTimeSignature(meter);
+                  api().select(0);
+                  // Lead in with rests up to the offset, largest values first.
+                  let left = offset;
+                  for (const [lead, size] of CANONICAL) {
+                    while (left >= size) {
+                      api().addRest(lead);
+                      left -= size;
+                    }
+                  }
+                });
+                act(() => {
+                  if (isRest) api().addRest(name, dotted, { mode });
+                  else api().addNote('C4', name, dotted, { mode });
+                });
+                const score = api().getScore();
+                const total = totalQuants(score);
+                const where = `${isRest ? 'rest' : 'note'} ${dotted ? 'dotted ' : ''}${name} at ${offset} (${mode})`;
+                if (!api().result.ok) {
+                  failures.push(`${where}: refused (${api().result.message})`);
+                } else if (total !== offset + quants) {
+                  failures.push(`${where}: ${total - offset} quants, expected ${quants}`);
+                } else if (!validateScore(score).valid) {
+                  failures.push(`${where}: invalid bar`);
+                } else if (!isRest) {
+                  // One sounding note: every part tied on, except the last.
+                  const parts = score.staves[0].measures
+                    .flatMap((m) => m.events)
+                    .filter((e) => !e.isRest);
+                  const ties = parts.map((e) => !!e.notes[0].tied);
+                  if (ties.some((tied, i) => tied !== i < parts.length - 1)) {
+                    failures.push(`${where}: ties ${JSON.stringify(ties)}`);
+                  }
+                }
+              }
+            }
+          }
+        }
+        expect(failures).toEqual([]);
+      }
+    );
+
+    it('refuses a dotted sixty-fourth that would have to be split, and says why', () => {
+      const api = setup();
+      act(() => {
+        // 63 of the bar's 64 quants.
+        api().addRest('half', true).addRest('eighth', true).addRest('thirtysecond', true);
+      });
+      const before = durations(api().getScore());
+      act(() => {
+        api().addNote('C4', 'sixtyfourth', true);
+      });
+      expect(api().result).toMatchObject({ ok: false, code: 'ADD_NOTE_FAILED' });
+      expect(api().result.message).toContain('shorter than a sixty-fourth');
+      expect(durations(api().getScore())).toEqual(before);
+    });
+  });
+
+  describe('the other arguments', () => {
+    it('treats an unknown mode as overwrite rather than over-filling the bar', () => {
+      const api = setup();
+      act(() => {
+        api().addNote('C4', 'whole').select(0, 0, 0);
+        api().addNote('D4', 'quarter', false, { mode: 'banana' as never });
+      });
+      expect(validateScore(api().getScore()).valid).toBe(true);
+      expect(totalQuants(api().getScore())).toBeLessThanOrEqual(64);
+    });
+
+    it('stores dotted as a boolean whatever truthy thing it is given', () => {
+      const api = setup();
+      act(() => {
+        api().addNote('C4', 'quarter', 'yes' as never);
+        api().addRest('eighth', 0 as never);
+      });
+      expect(
+        api()
+          .getScore()
+          .staves[0].measures[0].events.map((e) => e.dotted)
+      ).toEqual([true, false]);
+    });
+
+    it('a refusal followed by rollbackTransaction restores what the transaction began with', () => {
+      const api = setup();
+      const empty = durations(api().getScore());
+      act(() => {
+        api().beginTransaction();
+        api().addNote('E4', 'quarter');
+        api().addNote('F4', 'banana');
+        api().rollbackTransaction();
+      });
+      expect(durations(api().getScore())).toEqual(empty);
+    });
   });
 });
