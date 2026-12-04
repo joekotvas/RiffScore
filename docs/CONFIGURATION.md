@@ -58,6 +58,7 @@ interface RiffScoreConfig {
     staff?: StaffTemplate;   // 'grand' | 'treble' | 'bass' | 'alto' | 'tenor'
     measureCount?: number;   // Number of measures to generate
     staves?: Staff[];        // Explicit content (overrides generator); staff.clef: 'treble' | 'bass' | 'alto' | 'tenor' | 'grand'
+    chordTrack?: ChordSymbol[]; // Chord symbols for the initial score (with staves or generated staves)
     abc?: string;            // ABC notation to import as the initial score (overrides staves and generator options)
     musicxml?: string;       // MusicXML text to import as the initial score (abc wins when both are given)
   };
@@ -145,6 +146,11 @@ const myComposition = {
   score: { staves: myComposition.staves }
 }} />
 ```
+
+A `chordTrack` given alongside `staves` (or the generator options) is part of the initial score, so a
+saved score can be passed whole: `<RiffScore config={{ score: savedScore }} />`. Each entry is
+`{ id, measure, quant, symbol }` with a measure-local `quant`. An `abc` or `musicxml` import uses
+its own chords, and `chord.recognition` replaces the chord track when enabled.
 
 ### ABC Mode
 

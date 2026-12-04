@@ -28,6 +28,7 @@ export interface UseRiffScoreResult {
  *    failure fall through
  * 3. If config.score.staves is provided, use it directly (Render Mode)
  * 4. Otherwise, generate staves from template (Generator Mode)
+ * 5. In Render and Generator Mode, config.score.chordTrack travels with the staves
  */
 export const useRiffScore = (userConfig: DeepPartial<RiffScoreConfig> = {}): UseRiffScoreResult => {
   // 1. Merge with defaults
@@ -49,8 +50,18 @@ export const useRiffScore = (userConfig: DeepPartial<RiffScoreConfig> = {}): Use
 
   // 2. Derive initial score. The memo keys on the seed values themselves, not the merged config
   //    object (rebuilt on every host render), so a multi-megabyte MusicXML seed is parsed once.
-  const { abc, musicxml, staves, staff, measureCount, title, timeSignature, keySignature, bpm } =
-    config.score;
+  const {
+    abc,
+    musicxml,
+    staves,
+    staff,
+    measureCount,
+    title,
+    timeSignature,
+    keySignature,
+    bpm,
+    chordTrack,
+  } = config.score;
   const initialScore = useMemo((): Score => {
     // Import Mode: the tune carries its own title, key, meter and tempo.
     const seeds: [string, string | undefined, 'abc' | 'musicxml'][] = [
@@ -69,15 +80,30 @@ export const useRiffScore = (userConfig: DeepPartial<RiffScoreConfig> = {}): Use
       logger.log(`${label} import failed: ${result.error}`, undefined, LogLevel.WARN);
     }
 
+    // The chord track is part of the document, like the staves: without it the seed score would
+    // differ from the same score passed to api.loadScore(). Omitted (not `undefined`) when absent.
+    const document = { title, timeSignature, keySignature, bpm, ...(chordTrack && { chordTrack }) };
+
     // Render Mode: Use explicit staves if provided
     if (staves && staves.length > 0) {
-      return { title, timeSignature, keySignature, bpm, staves };
+      return { ...document, staves };
     }
 
     // Generator Mode: Generate staves from template
     const generatedStaves = generateStaves(staff ?? 'grand', measureCount ?? 2, keySignature);
-    return { title, timeSignature, keySignature, bpm, staves: generatedStaves };
-  }, [abc, musicxml, staves, staff, measureCount, title, timeSignature, keySignature, bpm]);
+    return { ...document, staves: generatedStaves };
+  }, [
+    abc,
+    musicxml,
+    staves,
+    staff,
+    measureCount,
+    title,
+    timeSignature,
+    keySignature,
+    bpm,
+    chordTrack,
+  ]);
 
   return { config, initialScore, interaction };
 };
