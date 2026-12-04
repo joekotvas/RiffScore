@@ -79,6 +79,9 @@ export type RefusalCode =
   | 'INVALID_INTERACTION_CONFIG'
   | 'INVALID_PLAYBACK_POSITION'
   | 'INVALID_SCORE'
+  | 'INVALID_MEASURE_CONTENT'
+  | 'STALE_REVISION'
+  | 'CHANGE_REFUSED'
   | 'SCORE_VALIDATION_WARNINGS'
   | 'EXPORT_NOT_IMPLEMENTED'
   | 'EXPORT_FAILED'
@@ -195,6 +198,15 @@ export const REFUSALS: Record<RefusalCode, RefusalSpec> = {
     message: s('Invalid interaction configuration'),
   },
   INVALID_SCORE: { severity: 'error', message: s('Cannot load score: missing or empty staves') },
+  INVALID_MEASURE_CONTENT: {
+    severity: 'error',
+    message: s('The replacement measures are not valid notation'),
+  },
+  STALE_REVISION: {
+    severity: 'error',
+    message: s('The score changed since this change was prepared'),
+  },
+  CHANGE_REFUSED: { severity: 'error', message: s('The editor refused the change') },
   SCORE_VALIDATION_WARNINGS: {
     severity: 'warning',
     message: s('Score loaded with validation issues'),

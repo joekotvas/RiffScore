@@ -26,6 +26,7 @@ import {
   createSelectionMethods,
   createEntryMethods,
   createModificationMethods,
+  createReplacementMethods,
   createHistoryMethods,
   createPlaybackMethods,
   createIOMethods,
@@ -212,6 +213,7 @@ export function useScoreAPI({
       scoreRef,
       selectionRef,
       getScore: () => ctx.engines.engine.getState(),
+      getRevision: () => ctx.engines.engine.getRevision(),
       getSelection: () => selectionEngine.getState(),
       getEntryState: () => toolsRef.current,
       syncSelection,
@@ -301,6 +303,7 @@ export function useScoreAPI({
       ...createSelectionMethods(context),
       ...createEntryMethods(context),
       ...createModificationMethods(context),
+      ...createReplacementMethods(context),
       ...createHistoryMethods(context),
       ...createPlaybackMethods(context),
       ...createIOMethods(context),
@@ -312,6 +315,7 @@ export function useScoreAPI({
 
       // Data Accessors (Bound Closures)
       getScore: () => ctx.engines.engine.getState(),
+      getRevision: () => ctx.engines.engine.getRevision(),
       getConfig: () => ({
         ...configRef.current,
         interaction: { ...(interaction?.getSnapshot() ?? configRef.current.interaction) },

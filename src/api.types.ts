@@ -22,6 +22,7 @@
 import type {
   Score,
   ScoreEvent,
+  Measure,
   Selection,
   RiffScoreConfig,
   ChordSymbol,
@@ -87,6 +88,24 @@ export interface Result {
   code?: RefusalCode;
   /** Additional context (counts, measures affected, etc.) */
   details?: Record<string, unknown>;
+}
+
+/**
+ * Whole measures to put in place of existing ones on one staff, one for one.
+ * See {@link MusicEditorAPI.replaceMeasures}.
+ */
+export interface MeasureReplacement {
+  /** Zero-based staff index. */
+  staffIndex: number;
+  /** Zero-based index of the first measure replaced. */
+  measureIndex: number;
+  /** Complete measures; `measures[n]` replaces the measure at `measureIndex + n`. */
+  measures: Measure[];
+  /**
+   * The {@link MusicEditorAPI.getRevision} value read together with the score these measures
+   * were prepared from. When given, the replacement is refused if the score has changed since.
+   */
+  baseRevision?: number;
 }
 
 /**
@@ -554,6 +573,24 @@ export interface MusicEditorAPI {
    * @status implemented
    */
   import(format: ImportFormat, content: ImportContent): this;
+  /**
+   * Replace a run of whole measures on one staff, as one undoable step.
+   *
+   * For music prepared outside the editor — a generated accompaniment, a transformed passage.
+   * The change is all or nothing: it is refused, leaving score, selection and undo/redo history
+   * exactly as they were, when
+   *  - `baseRevision` is given and the score has changed since (`STALE_REVISION`),
+   *  - the staff or measure range does not exist (`INVALID_STAFF`, `INVALID_MEASURE_INDEX`),
+   *  - any measure is malformed, over-full, holds an incomplete tuplet, changes a pickup flag or
+   *    reuses an id (`INVALID_MEASURE_CONTENT`, with every problem in `details.errors`), or
+   *  - an active edit policy refuses it (`CHANGE_REFUSED`).
+   *
+   * Other staves, the chord track and the measure count are never touched. With chord
+   * recognition enabled, symbols are re-derived from the recognized staff as after any edit.
+   * A selection inside the replaced measures is cleared. Check `api.ok` / `api.result` after.
+   * @status implemented
+   */
+  replaceMeasures(change: MeasureReplacement): this;
 
   // --- Playback ---
   /** Pause and position the transport without starting audio. Measures are zero-based. */
@@ -606,6 +643,15 @@ export interface MusicEditorAPI {
    * @status implemented
    */
   getScore(): Score;
+  /**
+   * The document revision: a number that advances every time the score changes — an edit, an
+   * undo or redo, a load — and never goes back. Read it together with {@link getScore}, then
+   * pass it as `baseRevision` to {@link replaceMeasures} so work prepared from that snapshot is
+   * refused if the score moved on in the meantime. It is local to this editor instance and is
+   * not saved with the score.
+   * @status implemented
+   */
+  getRevision(): number;
   /**
    * Get the current configuration.
    * @status implemented

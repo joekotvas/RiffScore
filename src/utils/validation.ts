@@ -2,7 +2,7 @@ import { Note } from 'tonal';
 import { logger, LogLevel } from './debug';
 import { getNoteDuration, calculateTotalQuants } from './core';
 import { sumQuants, quantsEqual } from './tuplet';
-import { getMeasureCapacity } from '@/constants';
+import { getMeasureCapacity, NOTE_TYPES } from '@/constants';
 import { Measure, Score, ScoreEvent } from '@/types';
 
 /**
@@ -253,4 +253,82 @@ export const validateScore = (score: Score): ScoreValidation => {
   });
 
   return { valid: errors.length === 0, errors };
+};
+
+// --- Replacement content (measures supplied from outside the editor) ---
+
+/** The first reason `measure` is not well-formed notation, or null. Trusts nothing about its shape. */
+const findMeasureProblem = (measure: Measure, capacity: number): string | null => {
+  if (!measure || typeof measure.id !== 'string' || !measure.id || !Array.isArray(measure.events)) {
+    return 'a measure needs an id and an events array';
+  }
+  for (const event of measure.events) {
+    if (!event || typeof event.id !== 'string' || !event.id) return 'an event has no id';
+    if (!Object.prototype.hasOwnProperty.call(NOTE_TYPES, event.duration)) {
+      return `event "${event.id}" has unknown duration "${event.duration}"`;
+    }
+    if (!Array.isArray(event.notes) || (event.notes.length === 0 && !event.isRest)) {
+      return `event "${event.id}" has no notes`;
+    }
+    const noteIds = new Set<string>();
+    for (const note of event.notes) {
+      if (!note || typeof note.id !== 'string' || !note.id) {
+        return `event "${event.id}" has a note with no id`;
+      }
+      if (noteIds.has(note.id)) return `event "${event.id}" repeats note id "${note.id}"`;
+      noteIds.add(note.id);
+      if (!isValidPitch(note.pitch)) return `note "${note.id}" has invalid pitch "${note.pitch}"`;
+    }
+  }
+  const result = validateMeasure(measure, capacity);
+  return result.valid ? null : `${result.reason} (${result.quants}/${result.capacity} quants)`;
+};
+
+/**
+ * Checks measures offered as a one-for-one replacement for `measures.length` measures of one staff,
+ * starting at `measureIndex` (the caller has already checked that range exists). Every measure must
+ * be well-formed, fit the bar, keep the pickup flag of the measure it replaces, and use ids that do
+ * not collide: measure ids within the staff, event ids across the whole score. Returns every
+ * violation, so a caller can report them all and commit nothing.
+ */
+export const validateMeasureReplacement = (
+  score: Score,
+  staffIndex: number,
+  measureIndex: number,
+  measures: Measure[]
+): ScoreValidationError[] => {
+  const errors: ScoreValidationError[] = [];
+  const capacity = getMeasureCapacity(score.timeSignature);
+  const targets = score.staves[staffIndex].measures;
+  const end = measureIndex + measures.length;
+
+  const measureIds = new Set<string>();
+  targets.forEach((measure, index) => {
+    if (index < measureIndex || index >= end) measureIds.add(measure.id);
+  });
+  const eventIds = new Set<string>();
+  score.staves.forEach((staff, index) =>
+    staff.measures.forEach((measure, at) => {
+      if (index === staffIndex && at >= measureIndex && at < end) return;
+      measure.events.forEach((event) => eventIds.add(event.id));
+    })
+  );
+
+  measures.forEach((measure, offset) => {
+    const at = measureIndex + offset;
+    const report = (reason: string) => errors.push({ staffIndex, measureIndex: at, reason });
+
+    const problem = findMeasureProblem(measure, capacity);
+    if (problem) return report(problem);
+
+    if (!!measure.isPickup !== !!targets[at].isPickup) report('changes the pickup flag');
+    if (measureIds.has(measure.id)) report(`measure id "${measure.id}" is already in use`);
+    measureIds.add(measure.id);
+    measure.events.forEach((event) => {
+      if (eventIds.has(event.id)) report(`event id "${event.id}" is already in use`);
+      eventIds.add(event.id);
+    });
+  });
+
+  return errors;
 };

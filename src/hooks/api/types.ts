@@ -18,6 +18,9 @@ export interface APIContext {
   /** Synchronous getter for latest score state */
   getScore: () => Score;
 
+  /** Document revision; advances with every committed score change */
+  getRevision: () => number;
+
   /** Synchronous getter for latest selection state */
   getSelection: () => Selection;
 
