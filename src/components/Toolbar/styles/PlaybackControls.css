@@ -3,7 +3,11 @@
 .riff-PlaybackControls {
   display: flex;
   align-items: center;
-  gap: var(--riff-spacing-2);
+  /* The group is one item of the toolbar row. Without wrapping it cannot get narrower than
+     Play + tempo + instrument side by side, and on the narrowest phones that is wider than the
+     toolbar, pushing the instrument selector past its edge. Lines stack flush, like the row's. */
+  flex-wrap: wrap;
+  gap: var(--riff-spacing-0) var(--riff-spacing-2);
 }
 
 .riff-PlaybackControls__bpm-wrapper {
