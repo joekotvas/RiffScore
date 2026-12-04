@@ -22,6 +22,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 - Controls-only instances no longer consume another editor's keyboard shortcuts.
 - Custom controls can seek and play in one synchronous action without resuming from stale React state.
 - `config.score.chordTrack` is kept in the initial score instead of being dropped, and a score loaded before the editor mounts (e.g. `loadScore` from an `apiRef` callback) is drawn without waiting for another edit.
+- The toolbar's tempo note no longer covers part of the Redo button when the toolbar wraps on narrow screens.
+- The toolbar's Play, tempo and instrument controls wrap on the narrowest phones instead of pushing the instrument selector past the toolbar's edge.
 
 
 ## [1.0.0-alpha.18] - 2026-09-18
