@@ -1,6 +1,6 @@
 import { NOTE_TYPES, KEY_SIGNATURES, getMeasureCapacity } from '@/constants';
-import { DEFAULT_SCORE_METADATA } from '@/config';
-import { padMeasureForExport } from './exportNormalize';
+import { metadataForExport, padMeasureForExport } from './exportNormalize';
+import { chordExportPlan } from './chordPlacement';
 import {
   getActiveStaff,
   Score,
@@ -8,7 +8,6 @@ import {
   Measure,
   Staff,
   Note,
-  ChordSymbol,
   ScoreMetadata,
 } from '@/types';
 import { isRestEvent, getNoteDuration } from '@/utils/core';
@@ -16,7 +15,6 @@ import { hasTieTarget } from '@/utils/ties';
 import { Note as TonalNote } from 'tonal';
 import { canonicalizeKeySignature } from '@/utils/keyResolution';
 import { MeasureAccidentalState, keySignatureAltForLetter } from '@/utils/accidentalContext';
-import { quantizeChordAnchor } from '@/services/chord/ChordQuants';
 import { sumQuants } from '@/utils/tuplet';
 
 /**
@@ -72,25 +70,6 @@ const exportMetadata = (metadata: ScoreMetadata): string[] => {
   }
 
   return lines;
-};
-
-/**
- * Builds a nested lookup map from (measure, quant) to chord symbol.
- * This allows O(1) lookup when rendering events.
- */
-const buildChordLookup = (
-  chordTrack: ChordSymbol[] | undefined
-): Map<number, Map<number, string>> => {
-  const lookup = new Map<number, Map<number, string>>();
-  if (!chordTrack) return lookup;
-
-  for (const chord of chordTrack) {
-    if (!lookup.has(chord.measure)) {
-      lookup.set(chord.measure, new Map<number, string>());
-    }
-    lookup.get(chord.measure)!.set(quantizeChordAnchor(chord.quant), chord.symbol);
-  }
-  return lookup;
 };
 
 const gcd = (a: number, b: number): number => (b === 0 ? Math.abs(a) : gcd(b, a % b));
@@ -157,14 +136,12 @@ export const generateABC = (score: Score, bpm: number): string => {
   // and keySignatureAltForLetter below so they can never disagree.
   const keySig = canonicalizeKeySignature(score.keySignature || 'C');
 
-  // Build chord lookup map for O(1) access by (measure, quant)
-  const chordLookup = buildChordLookup(score.chordTrack);
+  // Each chord symbol goes to the first voice that starts a note or rest on its beat: the top
+  // voice whenever it can carry it, otherwise the voice that has the beat (see chordPlacement).
+  const measureCapacity = getMeasureCapacity(timeSig);
+  const chordPlan = chordExportPlan(score, 'abc');
 
-  // Use metadata with fallback to defaults, then fall back to legacy title field
-  const metadata: ScoreMetadata = score.metadata ?? {
-    ...DEFAULT_SCORE_METADATA,
-    title: score.title,
-  };
+  const metadata = metadataForExport(score);
 
   // Header
   // Per the ABC standard the K: (key) field is the LAST field of the tune
@@ -202,9 +179,6 @@ export const generateABC = (score: Score, bpm: number): string => {
     const abcClef = getAbcClef(clef);
     const voiceId = staffIndex + 1;
 
-    // Only include chord symbols on the first staff/voice
-    const includeChords = staffIndex === 0;
-
     // Voice Header
     abc += `V:${voiceId} clef=${abcClef}\n`;
 
@@ -227,7 +201,7 @@ export const generateABC = (score: Score, bpm: number): string => {
       }
 
       // Pad an under-full bar with trailing rests for valid output (#242); never mutates state.
-      padMeasureForExport(measure, getMeasureCapacity(timeSig)).forEach((event: ScoreEvent, eventIndex: number) => {
+      padMeasureForExport(measure, measureCapacity).forEach((event: ScoreEvent, eventIndex: number) => {
         // Calculate Duration
         let durationString = '';
         const base = NOTE_TYPES[event.duration]?.abcDuration || '';
@@ -265,14 +239,9 @@ export const generateABC = (score: Score, bpm: number): string => {
 
         let prefix = '';
 
-        // Add chord annotation if present at this position (first staff only)
-        if (includeChords) {
-          const measureChords = chordLookup.get(measureIndex);
-          const chordSymbol = measureChords?.get(quantizeChordAnchor(localQuant));
-          if (chordSymbol) {
-            prefix += `"${chordSymbol}"`;
-          }
-        }
+        // Chord symbol placed on this event (see chordPlacement).
+        const chord = chordPlan.chordAt(staffIndex, measureIndex, localQuant);
+        if (chord) prefix += `"${chord.symbol}"`;
 
         // Handle Tuplets. Use the explicit (p:q:r form so non-triplet ratios
         // export correctly: (5:4:5 = 5 notes in the time of 4, for 5 notes.

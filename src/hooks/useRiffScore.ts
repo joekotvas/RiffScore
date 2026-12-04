@@ -11,6 +11,7 @@ import { RiffScoreConfig, DeepPartial, Score } from '@/types';
 import { mergeRiffConfig } from '@/utils/mergeConfig';
 import { generateStaves } from '@/utils/generateScore';
 import { importScoreText } from '@/importers';
+import { findScoreStructureProblem } from '@/utils/scoreStructure';
 import { logger, LogLevel } from '@/utils/debug';
 
 export interface UseRiffScoreResult {
@@ -86,7 +87,12 @@ export const useRiffScore = (userConfig: DeepPartial<RiffScoreConfig> = {}): Use
 
     // Render Mode: Use explicit staves if provided
     if (staves && staves.length > 0) {
-      return { ...document, staves };
+      const seeded = { ...document, staves };
+      // A host's own JSON is checked like any other score from outside; one the editor cannot
+      // hold would otherwise take the whole tree down on first render.
+      const problem = findScoreStructureProblem(seeded);
+      if (!problem) return seeded;
+      logger.log(`config.score ignored: ${problem}`, undefined, LogLevel.WARN);
     }
 
     // Generator Mode: Generate staves from template

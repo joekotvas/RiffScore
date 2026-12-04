@@ -288,6 +288,11 @@ export interface MusicEditorAPI {
   // --- Entry (Create) ---
   /**
    * Add a note at the cursor position.
+   *
+   * @param duration - A note value: `'whole'`, `'half'`, `'quarter'`, `'eighth'`, `'sixteenth'`,
+   *   `'thirtysecond'` or `'sixtyfourth'` (default `'quarter'`). Shorthand is accepted and stored
+   *   under the canonical name: `w h q`, `1n`–`64n`, `8th 16th 32nd 64th`. Anything else is
+   *   refused with `INVALID_DURATION` before the score, selection or history changes.
    * @status implemented
    */
   addNote(
@@ -300,7 +305,8 @@ export interface MusicEditorAPI {
   /**
    * Adds a rest at the current cursor position.
    *
-   * @param duration - Duration of the rest (default: 'quarter')
+   * @param duration - A note value, as for {@link MusicEditorAPI.addNote} (default: 'quarter').
+   *   An unknown one is refused with `INVALID_DURATION` and nothing changes.
    * @param dotted - Whether the rest is dotted (default: false)
    * @param options - Entry options
    * @status implemented
@@ -344,7 +350,8 @@ export interface MusicEditorAPI {
    */
   setPitch(pitch: string): this;
   /**
-   * Update duration of selected event(s).
+   * Update duration of selected event(s). Takes the same note values as
+   * {@link MusicEditorAPI.addNote}.
    * @status implemented
    */
   setDuration(duration: string, dotted?: boolean): this;
@@ -546,6 +553,12 @@ export interface MusicEditorAPI {
   // --- Lifecycle & IO ---
   /**
    * Load or replace the current score.
+   *
+   * The score's shape is checked first. One the editor cannot hold (a staff without a `measures`
+   * array, an event with an unknown `duration`, a malformed tuplet, …) is refused with
+   * `INVALID_SCORE`, the reason in `result.message`, and the current score, selection and
+   * history are left as they were. A well-formed score with musical problems (an over-full bar)
+   * still loads, with `SCORE_VALIDATION_WARNINGS`.
    * @status implemented
    */
   loadScore(score: Score): this;
@@ -559,6 +572,11 @@ export interface MusicEditorAPI {
   reset(template?: StaffTemplate, measures?: number): this;
   /**
    * Export the score in the specified format.
+   *
+   * In ABC and MusicXML a chord symbol is written into whichever staff starts a note or rest on
+   * its beat (the top staff when it can). A symbol on a beat where nothing starts cannot be
+   * written: the export still returns its text, with `EXPORT_WARNINGS` and the symbols it left
+   * out in `result.details.warnings`.
    * @status implemented
    */
   export(format: 'json' | 'abc' | 'musicxml'): string;

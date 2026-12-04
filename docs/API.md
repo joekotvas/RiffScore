@@ -121,11 +121,25 @@ For user-facing display, use `toDisplayMeasureNumber()` from `@/utils/measureInd
 
 | Method | Signature | Status | Description |
 | :--- | :--- | :--- | :--- |
-| `addNote` | `addNote(pitch, duration?, dotted?, options?)` | ✅ | Append note at cursor; auto-advances. `options.mode`: `'overwrite' \| 'insert'`. |
-| `addRest` | `addRest(duration?, dotted?, options?)` | ✅ | Append rest at cursor. `options.mode`: `'overwrite' \| 'insert'`. |
+| `addNote` | `addNote(pitch, duration?, dotted?, options?)` | ✅ | Append note at cursor; auto-advances. `options.mode`: `'overwrite' \| 'insert'`. An unknown `duration` is refused with `INVALID_DURATION` and nothing changes (see [note values](#note-values)). |
+| `addRest` | `addRest(duration?, dotted?, options?)` | ✅ | Append rest at cursor. `options.mode`: `'overwrite' \| 'insert'`. Refuses an unknown `duration` the same way. |
 | `addTone` | `addTone(pitch)` | ✅ | Stack pitch onto existing chord. |
 | `makeTuplet` | `makeTuplet(numNotes, inSpaceOf)` | ✅ | Convert selection to tuplet. |
 | `unmakeTuplet` | `unmakeTuplet()` | ✅ | Remove tuplet grouping. |
+
+### Note values
+
+`addNote`, `addRest` and `setDuration` share one vocabulary. The score always stores the canonical name; shorthand is accepted and normalized, and case and surrounding spaces are ignored. Anything else is refused with `INVALID_DURATION` before the score, the selection or the history is touched.
+
+| Canonical | Also accepted |
+| :--- | :--- |
+| `whole` | `w`, `1n` |
+| `half` | `h`, `2n` |
+| `quarter` | `q`, `4n` |
+| `eighth` | `8n`, `8th` |
+| `sixteenth` | `16n`, `16th` |
+| `thirtysecond` | `32n`, `32nd` |
+| `sixtyfourth` | `64n`, `64th` |
 | `toggleTie` | `toggleTie()` | ✅ | Toggle tie to next note. |
 | `setTie` | `setTie(boolean)` | ✅ | Explicit tie setting. |
 | `setInputMode` | `setInputMode('note' \| 'rest')` | ✅ | Set entry mode (UI state). |
@@ -137,7 +151,7 @@ For user-facing display, use `toDisplayMeasureNumber()` from `@/utils/measureInd
 | Method | Signature | Status | Description |
 | :--- | :--- | :--- | :--- |
 | `setPitch` | `setPitch(pitch)` | ✅ | Update selected note(s). |
-| `setDuration` | `setDuration(duration, dotted?)` | ✅ | Update selected event(s). |
+| `setDuration` | `setDuration(duration, dotted?)` | ✅ | Update selected event(s). Takes the same [note values](#note-values) as the entry methods. |
 | `setAccidental` | `setAccidental(type)` | ✅ | `'sharp'`, `'flat'`, `'natural'`, `null`. |
 | `toggleAccidental` | `toggleAccidental()` | ✅ | Cycle accidental. |
 | `transpose` | `transpose(semitones)` | ✅ | Chromatic transposition. |
@@ -207,10 +221,18 @@ Other staves, the chord track and the measure count are never touched. If chord 
 
 | Method | Signature | Status | Description |
 | :--- | :--- | :--- | :--- |
-| `loadScore` | `loadScore(score)` | ✅ | Load a `Score` object. A score without `layout` keeps the current layout configuration (view mode, page size, margins, …); a score that carries `layout` replaces it. |
+| `loadScore` | `loadScore(score)` | ✅ | Load a `Score` object. A score without `layout` keeps the current layout configuration (view mode, page size, margins, …); a score that carries `layout` replaces it. A score the editor cannot hold is refused with `INVALID_SCORE` and nothing changes (see [malformed scores](#malformed-scores)). |
 | `reset` | `reset(template?, measures?)` | ✅ | Reset to blank score/template. |
-| `export` | `export(format)` | ✅ | Returns string (empty on error). `'json' \| 'abc' \| 'musicxml'`. |
+| `export` | `export(format)` | ✅ | Returns string (empty on error). `'json' \| 'abc' \| 'musicxml'`. Chord symbols are written wherever a staff starts a note or rest on their beat, not only on the top staff. One with no such beat cannot be written in ABC or MusicXML: the export succeeds with `EXPORT_WARNINGS` and names it in `details.warnings`. |
 | `import` | `import(format, content)` | ✅ | Replace the score (undoable): `'abc'` (ABC notation — see [ABC Import](./ABC_IMPORT.md)), `'musicxml'` (text, or the `ArrayBuffer` / `Uint8Array` of a `.musicxml` or compressed `.mxl` file — see [MusicXML Import](./MUSICXML_IMPORT.md)) or `'json'` (what `export('json')` writes). Reports `IMPORT_WARNINGS` with `details.warnings` when parts of the input cannot be represented; `IMPORT_FAILED` leaves the score untouched. |
+
+### Malformed scores
+
+`loadScore`, `import('json', …)` and `config.score.staves` check a score's shape before they use it. A score is refused whole when the editor could not hold it: `staves`, `measures`, `events` or `notes` that are not arrays, an entry that is not an object, an event whose `duration` is not a canonical [note value](#note-values), a note whose `pitch` is neither `null` nor a pitch such as `"C4"`, a half-described `tuplet`, a `timeSignature` that is not a meter (`"4/4"`, `"none"`), or a `chordTrack` entry without a numeric position. The reason names the place, for example `staves[0].measures[2].events[1] duration "banana" is not a note value`.
+
+A refusal changes nothing: the score, the selection and the undo history are as they were. As `config.score` the score is set aside with a console warning and the editor starts on its default staves.
+
+Musical problems in a well-formed score are a different matter. An over-full bar, an incomplete tuplet or staves of different lengths still load, so that they can be fixed, and are reported as `SCORE_VALIDATION_WARNINGS` (or as import warnings). Ids are not required for a score to load.
 
 ---
 
@@ -436,6 +458,10 @@ api.clearStatus();
 | :--- | :--- |
 | Invalid `measureNum` | Clamped to valid range. |
 | Invalid `pitch` format | `ok: false`, `code: 'INVALID_PITCH'`. |
+| Unknown note value in `addNote` / `addRest` / `setDuration` | `ok: false`, `code: 'INVALID_DURATION'`; nothing changes. |
+| Malformed score in `loadScore` | `ok: false`, `code: 'INVALID_SCORE'`, the reason in `message` and `details.error`; nothing changes. |
+| Malformed score in `import('json', …)` | `ok: false`, `code: 'IMPORT_FAILED'`; nothing changes. |
+| Chord symbol with no place in an ABC / MusicXML export | `ok: true`, `status: 'warning'`, `code: 'EXPORT_WARNINGS'`; `details.warnings` names each one. |
 | `export` unknown format | `ok: false`, `code: 'NOT_IMPLEMENTED'`; returns `''`. |
 
 ---

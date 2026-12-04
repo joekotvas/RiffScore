@@ -20,7 +20,8 @@ import { ApplyTupletCommand } from '@/commands/TupletCommands';
 import { RemoveTupletCommand } from '@/commands/RemoveTupletCommand';
 import { UpdateNoteCommand } from '@/commands/UpdateNoteCommand';
 import { AddMeasureCommand } from '@/commands/MeasureCommands';
-import { isValidPitch } from '@/utils/validation';
+import { isValidPitch, parseDuration } from '@/utils/validation';
+import { refuse } from '@/refusals';
 import { noteId, eventId as createEventId } from '@/utils/id';
 import { createNotePayload } from '@/utils/entry';
 import {
@@ -129,6 +130,18 @@ const buildReservedFill = (
     noteId: note.id,
   };
 };
+
+/**
+ * The refusal for a note value `parseDuration` does not know. Entry methods return it before they
+ * open a transaction or move the selection, so a refused call leaves nothing behind.
+ */
+const invalidDuration = (method: 'addNote' | 'addRest', duration: unknown) => ({
+  method,
+  ...refuse('INVALID_DURATION', {
+    message: `Invalid duration: "${String(duration)}"`,
+    details: { duration },
+  }),
+});
 
 /**
  * Unified event insertion logic shared by addNote and addRest.
@@ -476,7 +489,7 @@ export const createEntryMethods = (
   const { getScore, getSelection, syncSelection, dispatch, setResult } = ctx;
 
   return {
-    addNote(pitch, duration = 'quarter', dotted = false, options = { mode: 'overwrite' }) {
+    addNote(pitch, requestedDuration = 'quarter', dotted = false, options = { mode: 'overwrite' }) {
       // Validate pitch format
       if (!isValidPitch(pitch)) {
         setResult({
@@ -487,6 +500,12 @@ export const createEntryMethods = (
           code: 'INVALID_PITCH',
           details: { pitch },
         });
+        return this;
+      }
+
+      const duration = parseDuration(requestedDuration);
+      if (!duration) {
+        setResult(invalidDuration('addNote', requestedDuration));
         return this;
       }
 
@@ -578,7 +597,13 @@ export const createEntryMethods = (
       return this;
     },
 
-    addRest(duration = 'quarter', dotted = false, options = { mode: 'overwrite' }) {
+    addRest(requestedDuration = 'quarter', dotted = false, options = { mode: 'overwrite' }) {
+      const duration = parseDuration(requestedDuration);
+      if (!duration) {
+        setResult(invalidDuration('addRest', requestedDuration));
+        return this;
+      }
+
       // Tuplet input (#242): entering a rest onto a RESERVED slot fills it as a notated rest
       // (symmetric with addNote), keeping the slot's fixed rhythm. Other targets fall through.
       const restSel = getSelection();

@@ -152,6 +152,10 @@ saved score can be passed whole: `<RiffScore config={{ score: savedScore }} />`.
 `{ id, measure, quant, symbol }` with a measure-local `quant`. An `abc` or `musicxml` import uses
 its own chords, and `chord.recognition` replaces the chord track when enabled.
 
+The score is checked before it is used. One the editor cannot hold (see
+[malformed scores](./API.md#malformed-scores)) is set aside with a console warning that names the
+problem, and the editor starts on the generated staves instead of failing to render.
+
 ### ABC Mode
 
 Seed the editor from a tune in [ABC notation](./ABC_IMPORT.md). The tune's own title, key, meter

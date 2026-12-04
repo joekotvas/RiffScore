@@ -168,9 +168,10 @@ the other special kinds are dropped (warning), as are functional (`<function>` /
 symbols. The chord parser has a finite vocabulary: a spelling it does not know is simplified
 rather than lost — first without its added tones, then without its bass, then to the nearest
 kind it holds (`major-ninth` / `-11th` / `-13th` become `maj7`, since the parser reads `maj9`
-as a dominant ninth) — with a warning naming both spellings. Symbols anchor on the note of the
-top staff they precede (or `<offset>` points at); one that lands between notes moves back to
-the note sounding there (warning), and the first symbol wins when two land on the same beat.
+as a dominant ninth) — with a warning naming both spellings. Symbols anchor on the beat they
+stand at (or `<offset>` points at) when any staff starts a note or rest there, the same rule the
+editor uses; one that lands inside every staff's notes moves back to the nearest such start
+(warning), and the first symbol wins when two land on the same beat.
 
 ---
 

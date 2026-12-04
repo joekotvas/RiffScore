@@ -1,7 +1,7 @@
 import { getMeasureTiming } from '@/services/MeasureTiming';
 import { NOTE_TYPES, KEY_SIGNATURES, getMeasureCapacity } from '@/constants';
-import { DEFAULT_SCORE_METADATA } from '@/config';
-import { padMeasureForExport } from './exportNormalize';
+import { metadataForExport, padMeasureForExport } from './exportNormalize';
+import { chordExportPlan } from './chordPlacement';
 import {
   getActiveStaff,
   Score,
@@ -18,7 +18,6 @@ import { canonicalizeKeySignature } from '@/utils/keyResolution';
 import { getClefReference } from '@/utils/clef';
 import { MUSICXML_CHORD_KINDS } from '@/services/chord/constants';
 import { MeasureAccidentalState, keySignatureAltForLetter } from '@/utils/accidentalContext';
-import { quantizeChordAnchor } from '@/services/chord/ChordQuants';
 
 /** Maps an alteration to its MusicXML <accidental> glyph name. 0 is natural. */
 const xmlAccidentalName = (alt: number): string => {
@@ -608,24 +607,14 @@ export const generateMusicXML = (score: Score): string => {
     return pickupSpan > 0 ? pickupSpan : measureCapacity;
   };
 
-  // Use metadata with fallback to defaults, then fall back to legacy title field
-  const metadata: ScoreMetadata = score.metadata ?? {
-    ...DEFAULT_SCORE_METADATA,
-    title: score.title,
-  };
+  const metadata = metadataForExport(score);
 
-  // Build chord map indexed by (measure, quant) position (chords annotate the
-  // single part, attached to the top staff's timeline).
-  const chordMap = new Map<number, Map<number, ChordSymbol>>();
-  if (score.chordTrack) {
-    for (const chord of score.chordTrack) {
-      const quant = quantizeChordAnchor(chord.quant);
-      if (!chordMap.has(chord.measure)) {
-        chordMap.set(chord.measure, new Map<number, ChordSymbol>());
-      }
-      chordMap.get(chord.measure)!.set(quant, chord);
-    }
-  }
+  // Each chord symbol is written into the staff that starts a note or rest on its beat: the top
+  // staff whenever it can carry it, otherwise the first staff that has the beat (see
+  // chordPlacement). A <harmony> takes its time from where it stands in the measure, so one
+  // written after the <backup> into a lower staff still sounds, and reads back, on its own beat.
+  // An empty bar is written as one whole-bar rest, which can carry a symbol on beat 0.
+  const chordPlan = chordExportPlan(score, 'musicxml');
 
   // Calculate Key Signature Fifths (Global). Canonicalize first so a theoretical
   // flat-minor spelling (Db/Gb/Cb minor) exports its representable enharmonic
@@ -765,22 +754,18 @@ export const generateMusicXML = (score: Score): string => {
       const staffNumber = isGrandStaff ? staffIndex + 1 : undefined;
 
       if (!measure || measure.events.length === 0) {
+        const chord = chordPlan.chordAt(staffIndex, mIndex, 0);
+        if (chord) xml += generateHarmonyElement(chord);
         xml += renderFullMeasureRest(measureSpanQuants, divisions, staffNumber);
         return;
       }
 
-      // Track local quant position within measure (for chord placement, top staff only).
+      // Local quant position within the measure, to find the chord symbol placed on each event.
       let localQuant = 0;
 
       events.forEach((event: ScoreEvent, eventIndex: number) => {
-        // Insert harmony element before note if chord exists at this position
-        // (chords annotate the top staff's timeline only).
-        if (staffIndex === 0) {
-          const chord = chordMap.get(mIndex)?.get(quantizeChordAnchor(localQuant));
-          if (chord) {
-            xml += generateHarmonyElement(chord);
-          }
-        }
+        const chord = chordPlan.chordAt(staffIndex, mIndex, localQuant);
+        if (chord) xml += generateHarmonyElement(chord);
 
         xml += renderEvent(
           event,

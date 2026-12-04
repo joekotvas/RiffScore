@@ -9,7 +9,8 @@
  * Reserved tuplet slots need no handling here: they're already materialized `isRest` events that
  * count toward the measure's quants and export as rests, so a tuplet bar reads as full.
  */
-import { Measure, ScoreEvent } from '@/types';
+import { Measure, Score, ScoreEvent, ScoreMetadata } from '@/types';
+import { DEFAULT_SCORE_METADATA } from '@/config';
 import { sumQuants } from '@/utils/tuplet';
 import { createRestsForRange } from '@/utils/entry/insertion';
 
@@ -29,3 +30,12 @@ export const padMeasureForExport = (measure: Measure, capacity: number): ScoreEv
 
   return [...events, ...createRestsForRange(deficit)];
 };
+
+/**
+ * The metadata an export header is written from. A title is always present: the score's own
+ * metadata first, then the legacy top-level `title`, then the default.
+ */
+export const metadataForExport = (score: Score): ScoreMetadata => ({
+  ...score.metadata,
+  title: score.metadata?.title ?? score.title ?? DEFAULT_SCORE_METADATA.title,
+});

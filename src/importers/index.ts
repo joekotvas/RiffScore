@@ -11,8 +11,8 @@
  */
 
 import type { Score } from '@/types';
-import { migrateScore } from '@/types';
 import { validateScore } from '@/utils/validation';
+import { readExternalScore } from '@/utils/scoreStructure';
 import { toDisplayMeasureNumber } from '@/utils/measureIndex';
 import { parseABC } from './abcImporter';
 import { parseMusicXML } from './musicXmlImporter';
@@ -62,16 +62,11 @@ const importJSON = (text: string): ImportTextResult => {
     const detail = e instanceof Error ? e.message : String(e);
     return { ok: false, format: 'json', error: `not valid JSON (${detail})`, warnings: [] };
   }
-  const score = parsed as Score | null;
-  if (
-    !score ||
-    typeof score !== 'object' ||
-    !Array.isArray(score.staves) ||
-    score.staves.length === 0
-  ) {
-    return { ok: false, format: 'json', error: 'missing or empty staves', warnings: [] };
-  }
-  const validation = validateScore(migrateScore(score));
+  // Nothing about the shape is taken on trust: valid JSON can still be no score at all.
+  const read = readExternalScore(parsed);
+  if (!read.ok) return { ok: false, format: 'json', error: read.error, warnings: [] };
+  const score = parsed as Score;
+  const validation = validateScore(read.score);
   const warnings = validation.errors.map((err) =>
     err.measureIndex < 0
       ? `Staff ${err.staffIndex + 1}: ${err.reason}`
@@ -87,12 +82,20 @@ export const importScoreText = (
   text: string,
   format: ImportFormat = detectImportFormat(text)
 ): ImportTextResult => {
-  if (format === 'json') return importJSON(text);
-  const result = format === 'musicxml' ? parseMusicXML(text) : parseABC(text);
-  return result.ok
-    ? { ok: true, format, score: result.score, warnings: result.warnings }
-    : { ok: false, format, error: result.error, warnings: result.warnings };
+  try {
+    if (format === 'json') return importJSON(text);
+    const result = format === 'musicxml' ? parseMusicXML(text) : parseABC(text);
+    return result.ok
+      ? { ok: true, format, score: result.score, warnings: result.warnings }
+      : { ok: false, format, error: result.error, warnings: result.warnings };
+  } catch (e) {
+    // The parsers report what they cannot read; this holds the promise for whatever they miss.
+    return { ok: false, format, error: unreadable(e), warnings: [] };
+  }
 };
+
+const unreadable = (e: unknown): string =>
+  `could not be read (${e instanceof Error ? e.message : String(e)})`;
 
 /**
  * The bytes of `content`, whatever realm its buffer came from (an iframe's ArrayBuffer, a Node
@@ -128,7 +131,11 @@ export const importScoreData = (
       warnings: [],
     };
   }
-  const unpacked = unpackScoreFile(bytes);
-  if (!unpacked.ok) return { ok: false, format: 'musicxml', error: unpacked.error, warnings: [] };
-  return importScoreText(unpacked.text, format);
+  try {
+    const unpacked = unpackScoreFile(bytes);
+    if (!unpacked.ok) return { ok: false, format: 'musicxml', error: unpacked.error, warnings: [] };
+    return importScoreText(unpacked.text, format);
+  } catch (e) {
+    return { ok: false, format: format ?? 'musicxml', error: unreadable(e), warnings: [] };
+  }
 };

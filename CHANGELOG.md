@@ -24,6 +24,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 - `config.score.chordTrack` is kept in the initial score instead of being dropped, and a score loaded before the editor mounts (e.g. `loadScore` from an `apiRef` callback) is drawn without waiting for another edit.
 - The toolbar's tempo note no longer covers part of the Redo button when the toolbar wraps on narrow screens.
 - The toolbar's Play, tempo and instrument controls wrap on the narrowest phones instead of pushing the instrument selector past the toolbar's edge.
+- `addNote` and `addRest` refuse a note value they do not know with `INVALID_DURATION` instead of storing it, which left a score that could not be exported. They now share `setDuration`'s vocabulary, which gains `sixtyfourth` and the shorthand `64n`, `8th`, `16th`, `32nd` and `64th`.
+- `loadScore`, JSON import and `config.score.staves` refuse a malformed score (a staff without measures, a measure without events, an event with an unknown duration, a broken tuplet, an unreadable meter) with a reason that names the place, and leave the current score, selection and history untouched. Before, such a score replaced the live one and then threw.
+- ABC and MusicXML export keep chord symbols that sit on a beat only a lower staff starts; they were dropped whenever the top staff held a longer note. MusicXML import now anchors symbols the same way instead of moving them to the top staff's notes. A symbol that still cannot be written is reported with `EXPORT_WARNINGS`.
+- Export no longer fails on a score whose `metadata` has no title.
 
 
 ## [1.0.0-alpha.18] - 2026-09-18

@@ -21,37 +21,43 @@ export const isValidPitch = (pitch: string | null): boolean => {
 };
 
 /**
- * Normalizes a duration string to a standard format if possible.
- * Returns the valid duration string or null if invalid.
- *
- * Supports shorthand: 'q' -> 'quarter', 'w' -> 'whole', 'h' -> 'half',
- * '8n' -> 'eighth', '16n' -> 'sixteenth'.
+ * Every spelling of a note value the API accepts, mapped to the canonical name stored in the
+ * score. The canonical names are the keys of `NOTE_TYPES`; the rest are shorthand: letters
+ * (`w` `h` `q`), note-number forms (`4n` `16n`) and the MusicXML ordinals (`16th` `32nd` `64th`).
  */
-export const parseDuration = (duration: string): string | null => {
-  if (!duration) return null;
-  const d = duration.toLowerCase().trim();
+const DURATION_NAMES = new Map<string, string>([
+  ['whole', 'whole'],
+  ['w', 'whole'],
+  ['1n', 'whole'],
+  ['half', 'half'],
+  ['h', 'half'],
+  ['2n', 'half'],
+  ['quarter', 'quarter'],
+  ['q', 'quarter'],
+  ['4n', 'quarter'],
+  ['eighth', 'eighth'],
+  ['8n', 'eighth'],
+  ['8th', 'eighth'],
+  ['sixteenth', 'sixteenth'],
+  ['16n', 'sixteenth'],
+  ['16th', 'sixteenth'],
+  ['thirtysecond', 'thirtysecond'],
+  ['32n', 'thirtysecond'],
+  ['32nd', 'thirtysecond'],
+  ['sixtyfourth', 'sixtyfourth'],
+  ['64n', 'sixtyfourth'],
+  ['64th', 'sixtyfourth'],
+]);
 
-  // Map of shorthands to standard names
-  const map: Record<string, string> = {
-    w: 'whole',
-    '1n': 'whole',
-    whole: 'whole',
-    h: 'half',
-    '2n': 'half',
-    half: 'half',
-    q: 'quarter',
-    '4n': 'quarter',
-    quarter: 'quarter',
-    '8n': 'eighth',
-    eighth: 'eighth',
-    '16n': 'sixteenth',
-    sixteenth: 'sixteenth',
-    '32n': 'thirtysecond',
-    thirtysecond: 'thirtysecond',
-  };
-
-  if (map[d]) return map[d];
-  return null;
+/**
+ * The canonical name of a note value (`'quarter'`, `'sixteenth'`, …), or null when `duration` is
+ * not one the editor knows. Case and surrounding whitespace are ignored. This is the one
+ * vocabulary shared by `addNote`, `addRest` and `setDuration`: a value it refuses must never
+ * reach the score, where an unknown duration has no length and cannot be exported.
+ */
+export const parseDuration = (duration: unknown): string | null => {
+  if (typeof duration !== 'string') return null;
+  return DURATION_NAMES.get(duration.toLowerCase().trim()) ?? null;
 };
 
 /**
@@ -255,6 +261,73 @@ export const validateScore = (score: Score): ScoreValidation => {
   return { valid: errors.length === 0, errors };
 };
 
+// --- Shape of content supplied from outside the editor ---
+
+type Bag = Record<string, unknown>;
+
+/** A plain object: not null, not an array. */
+export const isBag = (value: unknown): value is Bag =>
+  typeof value === 'object' && value !== null && !Array.isArray(value);
+
+/** A whole number, zero or more. */
+export const isCount = (value: unknown): value is number =>
+  typeof value === 'number' && Number.isInteger(value) && value >= 0;
+
+const isKnownDuration = (value: unknown): value is string =>
+  typeof value === 'string' && Object.prototype.hasOwnProperty.call(NOTE_TYPES, value);
+
+/** How a value reads in a message: short, and safe for anything a host might pass. */
+const show = (value: unknown): string => {
+  if (typeof value === 'string') return `"${value.length > 40 ? `${value.slice(0, 40)}…` : value}"`;
+  if (value === null || value === undefined) return String(value);
+  if (Array.isArray(value)) return 'an array';
+  if (typeof value === 'object') return 'an object';
+  return String(value);
+};
+
+const findTupletProblem = (tuplet: unknown): string | null => {
+  if (!isBag(tuplet)) return 'tuplet must be an object';
+  const { ratio, groupSize, position, baseDuration } = tuplet;
+  // Indexed, not `every`: an array with a hole in it must not pass.
+  const whole = (n: unknown) => isCount(n) && n > 0;
+  if (!Array.isArray(ratio) || ratio.length !== 2 || !whole(ratio[0]) || !whole(ratio[1])) {
+    return 'tuplet.ratio must be two positive whole numbers';
+  }
+  if (!isCount(groupSize) || groupSize < 1)
+    return 'tuplet.groupSize must be a positive whole number';
+  if (!isCount(position) || position >= groupSize) {
+    return 'tuplet.position must be a whole number below tuplet.groupSize';
+  }
+  if (baseDuration !== undefined && !isKnownDuration(baseDuration)) {
+    return `tuplet.baseDuration ${show(baseDuration)} is not a note value`;
+  }
+  return null;
+};
+
+/**
+ * The first reason `event` cannot be read as a note, chord or rest, or null. Says nothing about
+ * ids; callers that need them check separately.
+ */
+export const findEventProblem = (event: unknown): string | null => {
+  if (!isBag(event)) return 'must be an object';
+  if (!isKnownDuration(event.duration))
+    return `duration ${show(event.duration)} is not a note value`;
+  if (!Array.isArray(event.notes)) return 'notes must be an array';
+  if (event.notes.length === 0 && !event.isRest) return 'has no notes and is not a rest';
+  for (let n = 0; n < event.notes.length; n++) {
+    const note: unknown = event.notes[n];
+    if (!isBag(note)) return `notes[${n}] must be an object`;
+    // A rest carries no pitch; some hosts leave the field off altogether.
+    const pitchless =
+      note.pitch === null || (note.pitch === undefined && (note.isRest || event.isRest));
+    if (!pitchless && (typeof note.pitch !== 'string' || !isValidPitch(note.pitch))) {
+      return `notes[${n}].pitch ${show(note.pitch)} is not a pitch such as "C4"`;
+    }
+  }
+  if (event.tuplet !== undefined && event.tuplet !== null) return findTupletProblem(event.tuplet);
+  return null;
+};
+
 // --- Replacement content (measures supplied from outside the editor) ---
 
 /** The first reason `measure` is not well-formed notation, or null. Trusts nothing about its shape. */
@@ -279,6 +352,8 @@ const findMeasureProblem = (measure: Measure, capacity: number): string | null =
       noteIds.add(note.id);
       if (!isValidPitch(note.pitch)) return `note "${note.id}" has invalid pitch "${note.pitch}"`;
     }
+    const shape = findEventProblem(event);
+    if (shape) return `event "${event.id}" ${shape}`;
   }
   const result = validateMeasure(measure, capacity);
   return result.valid ? null : `${result.reason} (${result.quants}/${result.capacity} quants)`;
