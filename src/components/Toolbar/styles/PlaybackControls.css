@@ -43,8 +43,16 @@
   font-size: calc(var(--riff-music-icon-base) * 0.85);
   line-height: 1;
   margin-bottom: -0.75rem;
-  margin-right: 0.125rem;
-  margin-left: 0.125rem;
+
+  /* Bravura's line metrics are about 4em tall, so the glyph's text box reaches well past the
+     toolbar row and, once the row wraps, over the controls on the line above (Redo). Clip the
+     box to the glyph: the padding leaves room for the ink that falls outside the 1em line and
+     the advance width (the stem above, the notehead and stem at the sides), and the negative
+     top margin keeps the box where it was. */
+  overflow: hidden;
+  flex-shrink: 0;
+  margin-top: -0.5em;
+  padding: 0.5em 0.125rem 0;
 }
 
 .riff-PlaybackControls__bpm-equals {
