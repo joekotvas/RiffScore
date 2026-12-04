@@ -1073,6 +1073,13 @@ export interface RiffScoreConfig {
     staves?: Staff[];
 
     /**
+     * Chord symbols for the initial score, at measure-local positions. Applies to `staves` and
+     * to generated staves; an `abc` or `musicxml` import carries its own chords instead. When
+     * `chord.recognition` is enabled, recognition owns the chord track and replaces these.
+     */
+    chordTrack?: ChordSymbol[];
+
+    /**
      * ABC notation to import as the initial score (see docs/ABC_IMPORT.md). Takes precedence
      * over `musicxml`, `staves` and the generator options; the tune's own title, key, meter and
      * tempo are used. If the text cannot be parsed the generator options apply and a warning is
