@@ -54,7 +54,13 @@ export type {
 } from './types';
 
 // API Types (Machine-Addressable Interface)
-export type { MusicEditorAPI, RiffScoreRegistry, APIEventType, Unsubscribe } from './api.types';
+export type {
+  MusicEditorAPI,
+  RiffScoreRegistry,
+  APIEventType,
+  Unsubscribe,
+  MeasureReplacement,
+} from './api.types';
 
 export type { Theme, ThemeName } from './themes';
 

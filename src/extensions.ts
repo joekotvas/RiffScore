@@ -14,6 +14,7 @@ export const RIFFSCORE_CAPABILITIES = Object.freeze([
   'reactive-controls',
   'glyph-adapter',
   'score-annotations',
+  'measure-replacement',
 ] as const);
 
 export interface RiffScoreExtensionDescriptor {

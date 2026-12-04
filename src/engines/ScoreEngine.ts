@@ -14,6 +14,7 @@ export class ScoreEngine {
   private batchListeners: Set<BatchListener> = new Set();
   private history: Command[] = [];
   private redoStack: Command[] = [];
+  private revision = 0;
 
   private pendingBatches: BatchEventPayload[] = [];
 
@@ -97,6 +98,15 @@ export class ScoreEngine {
     return this.state;
   }
 
+  /**
+   * Advances each time a different document is committed (edit, undo, redo, load). It never
+   * goes back: a guarded action that is rolled back restores the score but keeps the newer
+   * number, so work prepared against a state that was briefly visible cannot match later.
+   */
+  public getRevision(): number {
+    return this.revision;
+  }
+
   /** Normalize derived musical data before evaluating an operation's final state. */
   private prepareState(candidate: Score): Score | null {
     if (!candidate || !candidate.staves) {
@@ -108,6 +118,7 @@ export class ScoreEngine {
   }
 
   private commitState(next: Score): void {
+    if (next !== this.state) this.revision++;
     this.state = next;
     if (this.mutationGuards.length === 0) this.notifyListeners();
   }

@@ -34,7 +34,8 @@ permissions:
 jobs:
   pixel:
     name: Pixel diff (chromium)
-    runs-on: ubuntu-latest
+    # Playwright 1.60 has no system dependencies for the 26.04 image ubuntu-latest now resolves to.
+    runs-on: ubuntu-24.04
     steps:
       - name: Checkout
         uses: actions/checkout@v4
