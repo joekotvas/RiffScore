@@ -9,7 +9,9 @@
  * Reserved tuplet slots need no handling here: they're already materialized `isRest` events that
  * count toward the measure's quants and export as rests, so a tuplet bar reads as full.
  */
-import { Measure, ScoreEvent } from '@/types';
+import { Measure, Score, ScoreEvent, ScoreMetadata } from '@/types';
+import { DEFAULT_SCORE_METADATA } from '@/config';
+import { getMeasureCapacity } from '@/constants';
 import { sumQuants } from '@/utils/tuplet';
 import { createRestsForRange } from '@/utils/entry/insertion';
 
@@ -29,3 +31,40 @@ export const padMeasureForExport = (measure: Measure, capacity: number): ScoreEv
 
   return [...events, ...createRestsForRange(deficit)];
 };
+
+/**
+ * The events ABC writes for each bar of `score`.
+ *
+ * A pickup or unmetered bar has no fixed length, so one that a staff leaves empty is not padded:
+ * it would be written as nothing at all. An ABC reader counts bars by what is in them, so every
+ * later bar of that voice, and every chord symbol in it, would land one bar early. Such a bar is
+ * filled with rests for as long as the bar lasts in the other staves. A bar every staff leaves
+ * empty is still written as nothing, in all voices alike.
+ */
+export const abcBarEvents = (
+  score: Score
+): ((measure: Measure, measureIndex: number) => ScoreEvent[]) => {
+  const capacity = getMeasureCapacity(score.timeSignature || '4/4');
+  const staves = score.staves ?? [];
+  return (measure, measureIndex) => {
+    const events = padMeasureForExport(measure, capacity);
+    if (events.length > 0) return events;
+    const span = Math.max(
+      0,
+      ...staves.map((staff) => sumQuants(staff.measures[measureIndex]?.events ?? []).quants)
+    );
+    // Rests are spelled on the 64th grid, so a length off it (a tuplet left unfinished in the
+    // other staff) is rounded: a bar a shade short still keeps every later bar in its place,
+    // and a bar left out does not.
+    return span > 0 ? createRestsForRange(Math.max(1, Math.round(span))) : [];
+  };
+};
+
+/**
+ * The metadata an export header is written from. A title is always present: the score's own
+ * metadata first, then the legacy top-level `title`, then the default.
+ */
+export const metadataForExport = (score: Score): ScoreMetadata => ({
+  ...score.metadata,
+  title: score.metadata?.title ?? score.title ?? DEFAULT_SCORE_METADATA.title,
+});

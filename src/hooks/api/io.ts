@@ -1,10 +1,12 @@
 import { MusicEditorAPI } from '@/api.types';
-import { Score, migrateScore } from '@/types';
+import { Score } from '@/types';
 import { APIContext } from './types';
 import { LoadScoreCommand } from '@/commands';
 import { validateScore } from '@/utils/validation';
+import { readExternalScore } from '@/utils/scoreStructure';
 import { generateABC } from '@/exporters/abcExporter';
 import { generateMusicXML } from '@/exporters/musicXmlExporter';
+import { exportWarnings } from '@/exporters/exportWarnings';
 import { IMPORT_FORMAT_LABELS, importScoreData } from '@/importers';
 import { generateStaves } from '@/utils/generateScore';
 import { refuse } from '@/refusals';
@@ -33,27 +35,31 @@ export const createIOMethods = (
       /** @tested src/__tests__/ScoreAPI.modification.test.tsx */
       const { dispatch } = ctx;
 
-      // #209 / Lane G: don't claim success on structurally malformed input — the dispatch would
-      // otherwise no-op (invalid state) while loadScore still reported ok:true.
-      if (!newScore || !Array.isArray(newScore.staves) || newScore.staves.length === 0) {
+      // Refuse a score the editor cannot hold BEFORE anything is dispatched: a staff without
+      // measures, a measure without events, an event with an unknown note value. Loaded, such a
+      // score replaces the live one and then throws from layout or export (#209, Lane G).
+      const read = readExternalScore(newScore);
+      if (!read.ok) {
         setResult({
           ok: false,
           status: 'error',
           method: 'loadScore',
-          message: 'Cannot load score: missing or empty staves',
+          message: `Cannot load score: ${read.error}`,
           code: 'INVALID_SCORE',
+          details: { error: read.error },
         });
         return this;
       }
 
-      dispatch(new LoadScoreCommand(newScore));
+      // What was checked is what is loaded: the migrated copy, not the caller's object again.
+      dispatch(new LoadScoreCommand(read.score));
       // A wholesale replace invalidates any pending undo-restore stash — its coord belongs to the
       // old score, and a loaded score may reuse authored ids that would spuriously resolve (#257).
       ctx.selectionEngine.clearPendingRestore();
 
       // Surface content-validity problems (over-full / incomplete-tuplet bars, grand-staff parity)
       // as a NON-blocking warning: the score still loads (so it can be fixed) but the caller is told.
-      const validation = validateScore(migrateScore(newScore));
+      const validation = validateScore(read.score);
       setResult(
         validation.valid
           ? {
@@ -186,13 +192,26 @@ export const createIOMethods = (
           return ''; // Fail-safe: return empty string
         }
 
-        setResult({
-          ok: true,
-          status: 'info',
-          method: 'export',
-          message: `Exported to ${format}`,
-          details: { format, length: output.length },
-        });
+        // A chord symbol ABC or MusicXML has no place for is not written. The export still
+        // succeeds, but it says what it left out.
+        const warnings = format === 'json' ? [] : exportWarnings(score, format);
+        setResult(
+          warnings.length === 0
+            ? {
+                ok: true,
+                status: 'info',
+                method: 'export',
+                message: `Exported to ${format}`,
+                details: { format, length: output.length },
+              }
+            : {
+                method: 'export',
+                ...refuse('EXPORT_WARNINGS', {
+                  message: `Exported to ${format} with ${warnings.length} warning(s)`,
+                  details: { format, length: output.length, warnings },
+                }),
+              }
+        );
 
         return output;
       } catch (e) {

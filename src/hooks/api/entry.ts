@@ -20,7 +20,8 @@ import { ApplyTupletCommand } from '@/commands/TupletCommands';
 import { RemoveTupletCommand } from '@/commands/RemoveTupletCommand';
 import { UpdateNoteCommand } from '@/commands/UpdateNoteCommand';
 import { AddMeasureCommand } from '@/commands/MeasureCommands';
-import { isValidPitch } from '@/utils/validation';
+import { isValidPitch, parseDuration, show } from '@/utils/validation';
+import { refuse } from '@/refusals';
 import { noteId, eventId as createEventId } from '@/utils/id';
 import { createNotePayload } from '@/utils/entry';
 import {
@@ -60,8 +61,11 @@ interface InsertEventConfig {
 }
 
 interface InsertionLoopState {
-  currentDuration: string;
-  currentDotted: boolean;
+  /**
+   * What is left of the value after it ran over a barline, in quants; null on the first pass,
+   * which writes the value as it was asked for.
+   */
+  remainder: number | null;
   warnings: string[];
   info: string[];
   /** When true, next iteration should start at quant 0 (not append) */
@@ -131,6 +135,71 @@ const buildReservedFill = (
 };
 
 /**
+ * The refusal for a note value `parseDuration` does not know. Entry methods return it before they
+ * open a transaction or move the selection, so a refused call leaves nothing behind.
+ */
+const invalidDuration = (method: 'addNote' | 'addRest', duration: unknown) => ({
+  method,
+  ...refuse('INVALID_DURATION', {
+    message: `Invalid duration: ${show(duration)}`,
+    details: { duration },
+  }),
+});
+
+/**
+ * `quants` as note values that add up to exactly that, largest first. A span off the 64th-note
+ * grid (half of a dotted sixty-fourth, say) has no such spelling: the entry is refused rather
+ * than written short.
+ */
+const UNSPLITTABLE =
+  'This value cannot be split across the barline here: a part would be shorter than a sixty-fourth note';
+
+/** `quants` as note values, or null when it is off the 64th-note grid. */
+const spell = (quants: number) => {
+  // A bar of tuplets adds up a hair off the grid (seven 7:4 eighths make 31.999999999999993).
+  const onGrid = Math.round(quants);
+  if (Math.abs(onGrid - quants) > 1e-6) return null;
+  const parts = getBreakdownOfQuants(onGrid);
+  return parts.reduce((sum, part) => sum + part.quants, 0) === onGrid ? parts : null;
+};
+
+const exactParts = (quants: number) => {
+  const parts = spell(quants);
+  if (!parts) throw new Error(UNSPLITTABLE);
+  return parts;
+};
+
+/**
+ * The room left in a bar, with a bar that is full but for a rounding error counted as full:
+ * tuplets add up a hair short of the grid (two 7:4 septuplets come to 63.99999999999998).
+ */
+const roomLeft = (capacity: number) => (capacity < 1e-6 ? 0 : capacity);
+
+/**
+ * Why the value cannot be entered at the cursor, or null: it would have to be split at the
+ * barline into a part with no spelling. Asked BEFORE anything is written or the cursor moves, so
+ * a refusal leaves the score, the selection and any transaction the host has open as they were.
+ */
+const findSplitProblem = (ctx: APIContext, duration: string, dotted: boolean): string | null => {
+  const sel = ctx.getSelection();
+  const score = ctx.getScore();
+  const staff = score.staves[sel.measureIndex === null ? 0 : sel.staffIndex];
+  const measure = staff?.measures[sel.measureIndex ?? 0];
+  if (!measure) return null; // the entry itself reports a missing staff or measure
+  const capacity = roomLeft(
+    getRemainingCapacity(
+      measure,
+      computeStartQuant(measure, sel.eventId),
+      getMeasureCapacity(score.timeSignature)
+    )
+  );
+  const noteQuants = getNoteDuration(duration, dotted);
+  // It fits, or the bar is full and the whole value goes to the next one: nothing to split.
+  if (noteQuants <= capacity || capacity <= 0) return null;
+  return spell(capacity) && spell(noteQuants - capacity) ? null : UNSPLITTABLE;
+};
+
+/**
  * Unified event insertion logic shared by addNote and addRest.
  * This eliminates the 95% code duplication between the two methods.
  *
@@ -144,8 +213,7 @@ function executeInsertion(
   const { getScore, getSelection, syncSelection, dispatch } = ctx;
 
   const state: InsertionLoopState = {
-    currentDuration: config.duration,
-    currentDotted: config.dotted,
+    remainder: null,
     warnings: [],
     info: [],
     isOverflowContinuation: false,
@@ -177,12 +245,14 @@ function executeInsertion(
     // If this is an overflow continuation, start at quant 0 to overwrite existing content
     const startQuant = isOverflowContinuation ? 0 : computeStartQuant(originalMeasure, sel.eventId);
 
-    const capacity = getRemainingCapacity(
-      originalMeasure,
-      startQuant,
-      getMeasureCapacity(getScore().timeSignature)
+    const capacity = roomLeft(
+      getRemainingCapacity(
+        originalMeasure,
+        startQuant,
+        getMeasureCapacity(getScore().timeSignature)
+      )
     );
-    const noteQuants = getNoteDuration(state.currentDuration, state.currentDotted);
+    const noteQuants = state.remainder ?? getNoteDuration(config.duration, config.dotted);
 
     // Determine what to insert in this measure
     const eventsToInsert: { duration: string; dotted: boolean; tied: boolean }[] = [];
@@ -190,7 +260,7 @@ function executeInsertion(
 
     if (noteQuants > capacity) {
       if (capacity > 0) {
-        const headParts = getBreakdownOfQuants(capacity);
+        const headParts = exactParts(capacity);
         headParts.forEach((p) =>
           eventsToInsert.push({
             duration: p.duration,
@@ -204,12 +274,21 @@ function executeInsertion(
         );
       }
       // If capacity is 0, we insert nothing here and move to next measure
+    } else if (state.remainder === null) {
+      eventsToInsert.push({ duration: config.duration, dotted: config.dotted, tied: false });
+      remainingQuants = 0;
     } else {
-      eventsToInsert.push({
-        duration: state.currentDuration,
-        dotted: state.currentDotted,
-        tied: false,
-      });
+      // The tail of a value that crossed the barline. It need not be one note value: a whole
+      // note entered with a dotted quarter's room left in the bar leaves a half tied to an
+      // eighth. Every part is written, each tied to the next.
+      const tailParts = exactParts(noteQuants);
+      tailParts.forEach((p, index) =>
+        eventsToInsert.push({
+          duration: p.duration,
+          dotted: p.dotted,
+          tied: !config.isRest && index < tailParts.length - 1,
+        })
+      );
       remainingQuants = 0;
     }
 
@@ -426,7 +505,6 @@ function executeInsertion(
 
     // Handle overflow to next measure
     if (remainingQuants > 0) {
-      const parts = getBreakdownOfQuants(remainingQuants);
       const nextMeasureIndex = measureIndex + 1;
 
       if (nextMeasureIndex >= staff.measures.length) {
@@ -443,8 +521,10 @@ function executeInsertion(
         anchor: null,
       });
 
-      state.currentDuration = parts[0].duration;
-      state.currentDotted = parts[0].dotted;
+      // With no room left in this bar nothing of the value has been written yet: it goes into
+      // the next bar whole, as asked, not re-spelled as the tail of a split.
+      const started = state.remainder !== null || eventsToInsert.length > 0;
+      state.remainder = started ? remainingQuants : null;
       state.isOverflowContinuation = true; // Signal next iteration to start at quant 0
 
       // Continue loop to handle next measure
@@ -476,7 +556,7 @@ export const createEntryMethods = (
   const { getScore, getSelection, syncSelection, dispatch, setResult } = ctx;
 
   return {
-    addNote(pitch, duration = 'quarter', dotted = false, options = { mode: 'overwrite' }) {
+    addNote(pitch, requestedDuration = 'quarter', requestedDotted = false, options = { mode: 'overwrite' }) {
       // Validate pitch format
       if (!isValidPitch(pitch)) {
         setResult({
@@ -490,6 +570,14 @@ export const createEntryMethods = (
         return this;
       }
 
+      const duration = parseDuration(requestedDuration);
+      if (!duration) {
+        setResult(invalidDuration('addNote', requestedDuration));
+        return this;
+      }
+      const dotted = !!requestedDotted;
+      const mode = options?.mode === 'insert' ? 'insert' : 'overwrite';
+
       // Tuplet input (#242): typing a pitch onto a tuplet MEMBER sets it at the tuplet's fixed
       // rhythm — fills a reserved slot or replaces a real member's pitch — keeping the group
       // coherent (the normal insert ran a duration-based overwrite that dropped the tuplet and
@@ -501,7 +589,7 @@ export const createEntryMethods = (
         const slot = measure?.events.find((e) => e.id === tupletSel.eventId);
         // A RESERVED slot is the tuplet's free space → always fill it. A REAL member → replace its
         // pitch on overwrite, but leave INSERT to the inserter (it pushes a whole tuplet to overflow).
-        if (slot?.tuplet && measure && (slot.reserved || options.mode !== 'insert')) {
+        if (slot?.tuplet && measure && (slot.reserved || mode !== 'insert')) {
           const note = createNotePayload({ pitch });
           // Reserved free slot → container-aware end-fill (no gap); real member → set pitch in place.
           let selEventId = slot.id;
@@ -537,6 +625,13 @@ export const createEntryMethods = (
         }
       }
 
+      const unsplittable = findSplitProblem(ctx, duration, dotted);
+      if (unsplittable) {
+        setResult({ ok: false, status: 'error', method: 'addNote', message: unsplittable, code: 'ADD_NOTE_FAILED' });
+        return this;
+      }
+
+      const selectionBefore = ctx.getSelection();
       this.beginTransaction();
 
       try {
@@ -545,7 +640,7 @@ export const createEntryMethods = (
           pitch,
           duration,
           dotted,
-          mode: options.mode ?? 'overwrite',
+          mode,
         });
 
         this.commitTransaction();
@@ -566,6 +661,8 @@ export const createEntryMethods = (
         });
       } catch (e) {
         this.rollbackTransaction();
+        // The entry may have moved the cursor on before it failed; put it back.
+        ctx.syncSelection(selectionBefore);
         setResult({
           ok: false,
           status: 'error',
@@ -578,14 +675,22 @@ export const createEntryMethods = (
       return this;
     },
 
-    addRest(duration = 'quarter', dotted = false, options = { mode: 'overwrite' }) {
+    addRest(requestedDuration = 'quarter', requestedDotted = false, options = { mode: 'overwrite' }) {
+      const duration = parseDuration(requestedDuration);
+      if (!duration) {
+        setResult(invalidDuration('addRest', requestedDuration));
+        return this;
+      }
+      const dotted = !!requestedDotted;
+      const mode = options?.mode === 'insert' ? 'insert' : 'overwrite';
+
       // Tuplet input (#242): entering a rest onto a RESERVED slot fills it as a notated rest
       // (symmetric with addNote), keeping the slot's fixed rhythm. Other targets fall through.
       const restSel = getSelection();
       if (restSel.measureIndex !== null && restSel.eventId) {
         const measure = getScore().staves[restSel.staffIndex]?.measures[restSel.measureIndex];
         const slot = measure?.events.find((e) => e.id === restSel.eventId);
-        if (slot?.tuplet && measure && (slot.reserved || options.mode !== 'insert')) {
+        if (slot?.tuplet && measure && (slot.reserved || mode !== 'insert')) {
           const restNote = { id: noteId(), pitch: null, isRest: true };
           let selEventId = slot.id;
           if (slot.reserved) {
@@ -608,6 +713,13 @@ export const createEntryMethods = (
         }
       }
 
+      const unsplittable = findSplitProblem(ctx, duration, dotted);
+      if (unsplittable) {
+        setResult({ ok: false, status: 'error', method: 'addRest', message: unsplittable, code: 'ADD_REST_FAILED' });
+        return this;
+      }
+
+      const selectionBefore = ctx.getSelection();
       this.beginTransaction();
 
       try {
@@ -616,7 +728,7 @@ export const createEntryMethods = (
           pitch: null,
           duration,
           dotted,
-          mode: options.mode ?? 'overwrite',
+          mode,
         });
 
         this.commitTransaction();
@@ -636,6 +748,8 @@ export const createEntryMethods = (
         });
       } catch (e) {
         this.rollbackTransaction();
+        // The entry may have moved the cursor on before it failed; put it back.
+        ctx.syncSelection(selectionBefore);
         setResult({
           ok: false,
           status: 'error',

@@ -7,10 +7,17 @@
 
 import { useMemo, useState, useEffect, useSyncExternalStore } from 'react';
 import { InteractionConfigStore } from '@/services/InteractionConfigStore';
-import { RiffScoreConfig, DeepPartial, Score } from '@/types';
+import {
+  RiffScoreConfig,
+  DeepPartial,
+  Score,
+  createDefaultScore,
+  DEFAULT_RIFF_CONFIG,
+} from '@/types';
 import { mergeRiffConfig } from '@/utils/mergeConfig';
 import { generateStaves } from '@/utils/generateScore';
 import { importScoreText } from '@/importers';
+import { readSeedScore } from '@/utils/scoreStructure';
 import { logger, LogLevel } from '@/utils/debug';
 
 export interface UseRiffScoreResult {
@@ -80,18 +87,63 @@ export const useRiffScore = (userConfig: DeepPartial<RiffScoreConfig> = {}): Use
       logger.log(`${label} import failed: ${result.error}`, undefined, LogLevel.WARN);
     }
 
+    // A host's own JSON is checked like any other score from outside; one the editor cannot hold
+    // would otherwise take the whole tree down on first render. What is sound is kept, field by
+    // field: a bad title does not cost the score its meter, and bad staves do not cost it its
+    // header. A field that is set aside, or given as null, reads as the default.
+    const {
+      title: t,
+      timeSignature: meter,
+      keySignature: key,
+      bpm: tempo,
+    } = DEFAULT_RIFF_CONFIG.score;
+    const defaults = { title: t, timeSignature: meter, keySignature: key, bpm: tempo };
     // The chord track is part of the document, like the staves: without it the seed score would
     // differ from the same score passed to api.loadScore(). Omitted (not `undefined`) when absent.
-    const document = { title, timeSignature, keySignature, bpm, ...(chordTrack && { chordTrack }) };
-
-    // Render Mode: Use explicit staves if provided
-    if (staves && staves.length > 0) {
-      return { ...document, staves };
+    const given = Object.entries({ title, timeSignature, keySignature, bpm, chordTrack }).filter(
+      ([, value]) => value != null
+    );
+    const document = { ...defaults, ...Object.fromEntries(given) };
+    const kept = () => ({
+      ...defaults,
+      ...Object.fromEntries(
+        given.filter(
+          ([field, value]) =>
+            readSeedScore({ staves: generateStaves('treble', 1, 'C'), [field]: value }).ok
+        )
+      ),
+    });
+    const generated = (inKey: string) => generateStaves(staff ?? 'grand', measureCount ?? 2, inKey);
+    const hasStaves = Array.isArray(staves) && staves.length > 0;
+    const candidates: (() => unknown)[] = [
+      // Render Mode: explicit staves. Generator Mode: staves from the template.
+      () => ({ ...document, staves: hasStaves ? staves : generated(document.keySignature) }),
+      ...(hasStaves ? [() => ({ ...kept(), staves })] : []),
+      () => {
+        const header = kept();
+        return { ...header, staves: generated(header.keySignature) };
+      },
+      // A template the generator cannot follow: the header over the default staves.
+      () => {
+        const header = kept();
+        return { ...header, staves: generateStaves('grand', 2, header.keySignature) };
+      },
+      () => ({ ...defaults, staves: generateStaves('grand', 2, 'C') }),
+    ];
+    let warned = false;
+    for (const candidate of candidates) {
+      let problem: string;
+      try {
+        const read = readSeedScore(candidate());
+        if (read.ok) return read.score;
+        problem = read.error;
+      } catch (e) {
+        problem = e instanceof Error ? e.message : String(e);
+      }
+      if (!warned) logger.log(`config.score ignored: ${problem}`, undefined, LogLevel.WARN);
+      warned = true;
     }
-
-    // Generator Mode: Generate staves from template
-    const generatedStaves = generateStaves(staff ?? 'grand', measureCount ?? 2, keySignature);
-    return { ...document, staves: generatedStaves };
+    return createDefaultScore();
   }, [
     abc,
     musicxml,

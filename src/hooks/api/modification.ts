@@ -19,7 +19,14 @@ import {
   UpdateNoteCommand,
   SetBpmCommand,
 } from '@/commands';
-import { parseDuration, clampBpm, canModifyEventDuration } from '@/utils/validation';
+import {
+  parseDuration,
+  clampBpm,
+  canModifyEventDuration,
+  findEventProblem,
+  isBag,
+  show,
+} from '@/utils/validation';
 import { tupletsFitTimeSignature } from '@/utils/core';
 import { refuse } from '@/refusals';
 import { foldAccidentalIntoPitch, deriveAccidental } from '@/services/MusicService';
@@ -126,27 +133,33 @@ export const createModificationMethods = (
       return this;
     },
 
-    setDuration(duration, dotted = false) {
-      const validDuration = parseDuration(duration);
+    setDuration(requestedDuration, requestedDotted = false) {
+      const validDuration = parseDuration(requestedDuration);
       if (!validDuration) {
         setResult({
           ok: false,
           status: 'error',
           method: 'setDuration',
-          message: `Invalid duration: "${duration}"`,
+          message: `Invalid duration: ${show(requestedDuration)}`,
           code: 'INVALID_DURATION',
-          details: { duration },
+          details: { duration: requestedDuration },
         });
         return this;
       }
+      // From here on the canonical name and a real boolean, in the score and in the result.
+      const duration = validDuration;
+      const dotted = !!requestedDotted;
 
       const sel = selectionRef.current;
 
       // #242 Lane D: never silently produce an over-full bar. The API path previously dispatched
       // unconditionally (fail-open), yielding a measure that validateMeasure now flags as invalid.
-      const maxQuants = getMeasureCapacity(scoreRef.current.timeSignature ?? '4/4');
+      // Read from the engine, not the render-time mirror: in a chain such as
+      // addNote(...).select(...).setDuration(...) the mirror still holds the bar before the note.
+      const score = ctx.getScore();
+      const maxQuants = getMeasureCapacity(score.timeSignature ?? '4/4');
       const fitsInMeasure = (staffIndex: number, measureIndex: number, eventId: string): boolean => {
-        const measure = getValidStaff(scoreRef.current, staffIndex)?.measures[measureIndex];
+        const measure = getValidStaff(score, staffIndex)?.measures[measureIndex];
         return !measure || canModifyEventDuration(measure.events, eventId, validDuration, maxQuants, dotted);
       };
 
@@ -288,15 +301,40 @@ export const createModificationMethods = (
       /** @tested src/__tests__/ScoreAPI.modification.test.tsx */
       const sel = selectionRef.current;
       if (sel.eventId && sel.measureIndex !== null) {
+        if (!isBag(props)) {
+          setResult({
+            method: 'updateEvent',
+            ...refuse('INVALID_EVENT', { message: 'Invalid event: props must be an object' }),
+          });
+          return this;
+        }
         // Escape hatch for arbitrary event props, but still uphold the never-silently-overfull
         // invariant (#242 Lane D): a duration/dotted change that wouldn't fit the bar is rejected.
         if ('duration' in props || 'dotted' in props) {
-          const measure = getValidStaff(scoreRef.current, sel.staffIndex)?.measures[sel.measureIndex];
+          // The escape hatch is no way around the note-value vocabulary: an unknown duration has
+          // no length and cannot be exported (the same refusal as setDuration).
+          if ('duration' in props) {
+            const canonical = parseDuration(props.duration);
+            if (!canonical) {
+              setResult({
+                method: 'updateEvent',
+                ...refuse('INVALID_DURATION', {
+                  message: `Invalid duration: ${show(props.duration)}`,
+                  details: { props },
+                }),
+              });
+              return this;
+            }
+            props = { ...props, duration: canonical };
+          }
+          if ('dotted' in props) props = { ...props, dotted: !!props.dotted };
+          const score = ctx.getScore();
+          const measure = getValidStaff(score, sel.staffIndex)?.measures[sel.measureIndex];
           const event = measure?.events.find((e) => e.id === sel.eventId);
           if (measure && event) {
             const targetDuration = props.duration ?? event.duration;
             const targetDotted = 'dotted' in props ? !!props.dotted : event.dotted;
-            const maxQuants = getMeasureCapacity(scoreRef.current.timeSignature ?? '4/4');
+            const maxQuants = getMeasureCapacity(score.timeSignature ?? '4/4');
             if (!canModifyEventDuration(measure.events, sel.eventId, targetDuration, maxQuants, targetDotted)) {
               setResult({
                 method: 'updateEvent',
@@ -305,6 +343,19 @@ export const createModificationMethods = (
               return this;
             }
           }
+        }
+        // Whatever the props, the event they leave must be one the editor can draw and export.
+        // An event with no notes, a half-described tuplet or a pitch that is not text would be
+        // saved into a score that cannot be opened again.
+        const current = getValidStaff(ctx.getScore(), sel.staffIndex)
+          ?.measures[sel.measureIndex]?.events.find((e) => e.id === sel.eventId);
+        const shape = current ? findEventProblem({ ...current, ...props }) : null;
+        if (shape) {
+          setResult({
+            method: 'updateEvent',
+            ...refuse('INVALID_EVENT', { message: `Invalid event: ${shape}`, details: { props } }),
+          });
+          return this;
         }
         dispatch(new UpdateEventCommand(sel.measureIndex, sel.eventId, props, sel.staffIndex));
         setResult({

@@ -275,17 +275,29 @@ export const reportValidationWarnings = (score: Score, warnings: Warnings): void
   let listed = 0;
   for (const error of validateScore(score).errors) {
     if (error.measureIndex < 0) continue;
-    const overfull = error.reason.startsWith('overfull');
+    const kind = error.reason.startsWith('overfull')
+      ? 'overfull'
+      : error.reason.startsWith('incomplete-tuplet')
+        ? 'incomplete'
+        : 'other';
     if (listed >= MAX_BAR_WARNINGS) {
-      const kind = overfull ? 'overfull' : 'incomplete';
       overflow[kind] = (overflow[kind] ?? 0) + 1;
       continue;
     }
     listed += 1;
     const where = `Bar ${toDisplayMeasureNumber(error.measureIndex)}${multiStaff ? ` (staff ${error.staffIndex + 1})` : ''}`;
-    const what = overfull
-      ? `holds more than a full bar ${error.reason.replace(/^overfull\s*/, '')}`
-      : 'contains an incomplete tuplet';
+    if (kind === 'other') {
+      // Anything else the check reports (a pitch that names no note) is said as it is.
+      warnings.add(
+        `validation:${error.staffIndex}:${error.measureIndex}:${error.reason}`,
+        `${where}: ${error.reason}`
+      );
+      continue;
+    }
+    const what =
+      kind === 'overfull'
+        ? `holds more than a full bar ${error.reason.replace(/^overfull\s*/, '')}`
+        : 'contains an incomplete tuplet';
     warnings.add(`validation:${error.staffIndex}:${error.measureIndex}`, `${where} ${what}`);
   }
   if (overflow.overfull) {
@@ -293,6 +305,9 @@ export const reportValidationWarnings = (score: Score, warnings: Warnings): void
       'validation:more-overfull',
       `${overflow.overfull} more bars hold more than a full bar`
     );
+  }
+  if (overflow.other) {
+    warnings.add('validation:more-other', `${overflow.other} more problems in other bars`);
   }
   if (overflow.incomplete) {
     warnings.add(

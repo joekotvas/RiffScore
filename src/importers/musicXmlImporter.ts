@@ -1141,34 +1141,46 @@ const buildMeasure = (raw: RawEvent[], m: RawMeasure, ctx: BuildContext): Measur
 // ============================================================================
 
 /**
- * The chord track anchors on event starts of the top staff. A symbol that landed elsewhere —
- * an <offset>, a note in another voice, a position rounded away — moves back to the start of
- * the event sounding there (a later symbol already on that beat wins). Symbols past the last
- * bar are dropped.
+ * A chord symbol anchors where some staff starts a note or rest, the same rule the editor uses
+ * (`getValidChordQuants`). A symbol that landed anywhere else — an <offset> into a held note, a
+ * note in a voice that was not imported, a position rounded away — moves back to the nearest
+ * such start before it (a later symbol already on that beat wins). Symbols past the last bar
+ * are dropped.
  */
 const anchorChords = (
   chords: ChordSymbol[],
-  topStaff: Staff,
+  staves: Staff[],
   barCount: number,
   warnings: Warnings
 ): ChordSymbol[] => {
   const kept: ChordSymbol[] = [];
   const taken = new Set<string>();
+  const startsByBar = new Map<number, number[]>();
+  const startsOf = (bar: number): number[] => {
+    let starts = startsByBar.get(bar);
+    if (!starts) {
+      const found = new Set<number>([0]);
+      for (const staff of staves) {
+        let at = 0;
+        for (const event of staff.measures[bar]?.events ?? []) {
+          found.add(quantizeChordAnchor(at));
+          at += getNoteDuration(event.duration, event.dotted, event.tuplet);
+        }
+      }
+      starts = [...found].sort((a, b) => a - b);
+      startsByBar.set(bar, starts);
+    }
+    return starts;
+  };
   for (const chord of chords) {
     if (chord.measure >= barCount) continue;
-    const starts: number[] = [0];
-    let at = 0;
-    for (const event of topStaff.measures[chord.measure].events) {
-      at += getNoteDuration(event.duration, event.dotted, event.tuplet);
-      starts.push(quantizeChordAnchor(at));
-    }
-    starts.pop(); // the bar's end is not a start
+    const starts = startsOf(chord.measure);
     let quant = chord.quant;
     if (!starts.some((q) => Math.abs(q - quant) < 1e-6)) {
       quant = starts.filter((q) => q <= quant + 1e-6).pop() ?? 0;
       warnings.add(
         'harmony-anchor',
-        'Chord symbols that did not fall on a note of the top staff were moved to the note sounding there',
+        'Chord symbols that did not fall on the start of a note or rest were moved to the one sounding there',
         `bar ${chord.measure + 1}`
       );
     }
@@ -1366,7 +1378,7 @@ export const parseMusicXML = (input: string): MusicXmlImportResult => {
     keySignature,
     bpm: doc.bpm ?? 120,
     staves,
-    chordTrack: anchorChords(doc.chords, staves[0], barCount, doc.warnings),
+    chordTrack: anchorChords(doc.chords, staves, barCount, doc.warnings),
     metadata: createMetadata({ title, composer, lyricist, copyright }),
   };
   reportValidationWarnings(score, doc.warnings);

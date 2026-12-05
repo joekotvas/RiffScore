@@ -48,6 +48,7 @@ export type RefusalCode =
   // --- note / duration entry ---
   | 'INVALID_PITCH'
   | 'INVALID_DURATION'
+  | 'INVALID_EVENT'
   | 'DURATION_OVERFLOW'
   | 'ADD_NOTE_FAILED'
   | 'ADD_REST_FAILED'
@@ -85,6 +86,7 @@ export type RefusalCode =
   | 'SCORE_VALIDATION_WARNINGS'
   | 'EXPORT_NOT_IMPLEMENTED'
   | 'EXPORT_FAILED'
+  | 'EXPORT_WARNINGS'
   | 'IMPORT_NOT_IMPLEMENTED'
   | 'IMPORT_FAILED'
   | 'IMPORT_WARNINGS'
@@ -135,6 +137,7 @@ export const REFUSALS: Record<RefusalCode, RefusalSpec> = {
     severity: 'error',
     message: (ctx) => `Invalid duration${ctx?.duration ? `: "${ctx.duration}"` : ''}`,
   },
+  INVALID_EVENT: { severity: 'error', message: s('The event would not be valid notation') },
   DURATION_OVERFLOW: {
     severity: 'error',
     // Single-sourced (previously three divergent messages at modification.ts).
@@ -220,6 +223,8 @@ export const REFUSALS: Record<RefusalCode, RefusalSpec> = {
     message: (ctx) =>
       typeof ctx?.error === 'string' ? `Export failed: ${ctx.error}` : 'Export failed',
   },
+  // Success with caveats: the text was written, but parts of the score had no place in it.
+  EXPORT_WARNINGS: { severity: 'warning', message: s('Score exported with warnings') },
   IMPORT_NOT_IMPLEMENTED: {
     severity: 'error',
     message: (ctx) => `Import format '${ctx?.format ?? ''}' not yet implemented`,

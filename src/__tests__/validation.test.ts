@@ -3,6 +3,12 @@ import { ScoreEvent } from '../types';
 
 describe('Validation Utils', () => {
   describe('isValidPitch', () => {
+    it('needs an octave: a pitch class alone names no note to play', () => {
+      expect(isValidPitch('C')).toBe(false);
+      expect(isValidPitch('Bb')).toBe(false);
+      expect(isValidPitch('F#')).toBe(false);
+    });
+
     test('accepts valid scientific notation', () => {
       expect(isValidPitch('C4')).toBe(true);
       expect(isValidPitch('G#5')).toBe(true);
@@ -40,6 +46,36 @@ describe('Validation Utils', () => {
     test('returns null for invalid durations', () => {
       expect(parseDuration('bad')).toBeNull();
       expect(parseDuration('')).toBeNull();
+    });
+
+    test('knows every note value the editor has, down to the sixty-fourth', () => {
+      expect(parseDuration('thirtysecond')).toBe('thirtysecond');
+      expect(parseDuration('sixtyfourth')).toBe('sixtyfourth');
+      expect(parseDuration('64n')).toBe('sixtyfourth');
+    });
+
+    test('accepts the MusicXML ordinals', () => {
+      expect(parseDuration('8th')).toBe('eighth');
+      expect(parseDuration('16th')).toBe('sixteenth');
+      expect(parseDuration('32nd')).toBe('thirtysecond');
+      expect(parseDuration('64th')).toBe('sixtyfourth');
+    });
+
+    test('ignores case and surrounding space', () => {
+      expect(parseDuration(' Quarter ')).toBe('quarter');
+    });
+
+    test('is not fooled by names every object has', () => {
+      expect(parseDuration('constructor')).toBeNull();
+      expect(parseDuration('toString')).toBeNull();
+      expect(parseDuration('__proto__')).toBeNull();
+    });
+
+    test('returns null for anything that is not a string', () => {
+      expect(parseDuration(4)).toBeNull();
+      expect(parseDuration(null)).toBeNull();
+      expect(parseDuration(undefined)).toBeNull();
+      expect(parseDuration({})).toBeNull();
     });
   });
 

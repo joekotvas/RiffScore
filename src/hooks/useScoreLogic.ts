@@ -28,7 +28,9 @@ import { useModifiers, useEditorMode } from './editor';
 import { useInteraction } from './interaction';
 import { useTupletActions } from './useTupletActions';
 
-import { createDefaultScore, migrateScore, PreviewNote, Score } from '@/types';
+import { createDefaultScore, PreviewNote, Score } from '@/types';
+import { readSeedScore } from '@/utils/scoreStructure';
+import { logger, LogLevel } from '@/utils/debug';
 import type { RefusalSeverity } from '@/refusals';
 import { repairSelection, resolveTarget } from '@/utils/selectionRepair';
 
@@ -100,9 +102,12 @@ export const useScoreLogic = (
   // Memoize migration to prevent re-execution on every render
   // Uses useMemo since initialScore may change (though typically only once at mount)
   const migratedInitialScore = useMemo(() => {
-    if (initialScore) {
-      return migrateScore(initialScore);
-    }
+    if (!initialScore) return createDefaultScore();
+    // The seed is checked like any other score from outside: one the editor cannot hold would
+    // take the whole tree down on first render. It is set aside for an empty score, and said.
+    const read = readSeedScore(initialScore);
+    if (read.ok) return read.score;
+    logger.log(`initial score ignored: ${read.error}`, undefined, LogLevel.WARN);
     return createDefaultScore();
   }, [initialScore]);
 

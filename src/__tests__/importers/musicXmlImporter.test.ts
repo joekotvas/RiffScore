@@ -1137,7 +1137,7 @@ describe('MusicXML importer — harmony', () => {
     ]);
   });
 
-  it('moves a symbol that is not on a note of the top staff to the note sounding there', () => {
+  it('moves a symbol that is not on the start of a note to the note sounding there', () => {
     const r = parseMusicXML(
       tune(
         harmony('C', 'major') +
@@ -1155,7 +1155,7 @@ describe('MusicXML importer — harmony', () => {
       [0, 32, 'G7'],
     ]);
     expect(r.warnings).toEqual([
-      'Chord symbols that did not fall on a note of the top staff were moved to the note sounding there (2 occurrences, first at bar 1)',
+      'Chord symbols that did not fall on the start of a note or rest were moved to the one sounding there (2 occurrences, first at bar 1)',
     ]);
   });
 

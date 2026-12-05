@@ -162,9 +162,11 @@ export const useKeyboardShortcuts = (
 
         if (selection.noteId) {
           // If a single note is selected...
-          const activeStaff = getActiveStaff(scoreRef.current);
+          // The staff the selection is on: staves can differ in length, and the bar may not
+          // exist in the first one.
+          const activeStaff = getActiveStaff(scoreRef.current, selection.staffIndex);
           const measure = activeStaff.measures[selection.measureIndex!];
-          const event = measure.events.find((ev: ScoreEvent) => ev.id === selection.eventId);
+          const event = measure?.events.find((ev: ScoreEvent) => ev.id === selection.eventId);
 
           if (event && event.notes.length > 1) {
             // Check if we already have ALL notes selected

@@ -4,9 +4,10 @@
  */
 
 import { detectImportFormat, importScoreData, importScoreText } from '@/importers';
+import { Warnings, reportValidationWarnings } from '@/importers/importUtils';
 import { generateJSON } from '@/exporters/jsonExporter';
 import { generateMusicXML } from '@/exporters/musicXmlExporter';
-import { createDefaultScore } from '@/types';
+import { SCHEMA_VERSION, createDefaultScore } from '@/types';
 import { mxl } from '../helpers/zip';
 
 const MUSICXML =
@@ -103,6 +104,53 @@ describe('importScoreText', () => {
     expect(importScoreText('C D E F|', 'json')).toMatchObject({ ok: false, format: 'json' });
     expect(importScoreText('{"x":1}', 'abc').format).toBe('abc');
     expect(importScoreText(MUSICXML, 'abc').format).toBe('abc');
+  });
+});
+
+describe('what a parser builds is checked like any score from outside', () => {
+  it('refuses an ABC tune whose meter the editor cannot hold', () => {
+    const result = importScoreText('X:1\nM:999999999/1\nL:1/4\nK:C\nC D E F|\n', 'abc');
+    expect(result).toMatchObject({ ok: false, format: 'abc' });
+    expect(!result.ok && result.error).toContain('timeSignature');
+  });
+
+  it('refuses a MusicXML part whose meter the editor cannot hold', () => {
+    const xml = generateMusicXML(createDefaultScore()).replace(
+      /<beats>\d+<\/beats>/,
+      '<beats>999999999</beats>'
+    );
+    expect(xml).toContain('<beats>999999999</beats>');
+    const result = importScoreText(xml, 'musicxml');
+    expect(result).toMatchObject({ ok: false, format: 'musicxml' });
+  });
+
+  it('reads past an ABC tuplet written in the time of no notes, with a warning', () => {
+    const result = importScoreText('X:1\nL:1/8\nK:C\n(3:0:3 abc d2|', 'abc');
+    expect(result.ok).toBe(true);
+    expect(result.warnings.join(' ')).toContain('Invalid tuplet "(3:0:3" was ignored');
+    expect(result.ok && result.score.staves[0].measures[0].events.every((e) => !e.tuplet)).toBe(
+      true
+    );
+  });
+
+  it('returns the migrated score for JSON, not the parsed object', () => {
+    const result = importScoreText(JSON.stringify(createDefaultScore()), 'json');
+    expect(createDefaultScore().schemaVersion).toBeUndefined();
+    expect(result.ok && result.score.schemaVersion).toBe(SCHEMA_VERSION);
+  });
+});
+
+describe('reportValidationWarnings', () => {
+  it('says what is wrong with a bar, whatever it is', () => {
+    const score = createDefaultScore();
+    score.staves[0].measures[0].events = [
+      { id: 'e', duration: 'quarter', dotted: false, notes: [{ id: 'n', pitch: 'H4' }] },
+    ];
+    const warnings = new Warnings();
+    reportValidationWarnings(score, warnings);
+    const [line] = warnings.list();
+    expect(line).toContain('pitch "H4" is not a note');
+    expect(line).not.toContain('incomplete tuplet');
   });
 });
 
