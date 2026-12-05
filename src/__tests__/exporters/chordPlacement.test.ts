@@ -6,11 +6,13 @@
 import { generateABC } from '../../exporters/abcExporter';
 import { generateMusicXML } from '../../exporters/musicXmlExporter';
 import { planChordExport } from '../../exporters/chordPlacement';
+import { exportWarnings } from '../../exporters/exportWarnings';
 import { padMeasureForExport } from '../../exporters/exportNormalize';
 import { parseABC } from '../../importers/abcImporter';
 import { parseMusicXML } from '../../importers/musicXmlImporter';
 import { getValidChordQuants, quantizeChordAnchor } from '../../services/chord/ChordQuants';
 import { validateScore } from '../../utils/validation';
+import { validateMusicXmlStructure } from '../fixtures/musicXmlStructure';
 import type { ChordSymbol, Measure, Score, ScoreEvent } from '../../types';
 
 // --- Building scores from a compact spelling ---------------------------------------------------
@@ -364,8 +366,11 @@ describe.each(CASES)('%s', (_name, score) => {
     expect(tally(written)).toEqual(tally(expected.map(([, , symbol]) => symbol)));
   });
 
-  it('writes every chord exactly once in MusicXML', () => {
-    expect(count(generateMusicXML(score), '<harmony>')).toBe(expected.length);
+  it('writes every chord exactly once in MusicXML, in a document that is still well-formed', () => {
+    const xml = generateMusicXML(score);
+    expect(count(xml, '<harmony>')).toBe(expected.length);
+    // Durations per staff, backups and full-bar rests: a harmony in a lower staff upsets none.
+    expect(validateMusicXmlStructure(xml)).toEqual([]);
   });
 
   it('round-trips every chord through ABC', () => {
@@ -448,6 +453,7 @@ describe('staves of different lengths', () => {
     const xml = generateMusicXML(score);
     expect(count(xml, '<measure ')).toBe(3);
     expect(count(xml, '<harmony>')).toBe(expected.length);
+    expect(validateMusicXmlStructure(xml)).toEqual([]);
     const result = parseMusicXML(xml);
     expect(result.ok && anchors(result.score.chordTrack)).toEqual(expected);
     expect(result.ok && notesByBar(result.score)[1]).toEqual(notesByBar(score)[1]);
@@ -475,5 +481,137 @@ describe('two chords on one beat', () => {
     expect(plan.unplaced).toEqual([]);
     expect(generateABC(score, score.bpm)).toContain('"Am"');
     expect(generateABC(score, score.bpm)).not.toContain('"C"');
+  });
+});
+
+describe('one chord listed twice', () => {
+  it('is written once and displaces nothing', () => {
+    const chord = { id: 'a', measure: 0, quant: 16, symbol: 'Am' };
+    const score: Score = { ...scoreOf([['w'], ['q q h']]), chordTrack: [chord, chord] };
+    const plan = planChordExport(score, (measure) => padMeasureForExport(measure, 64), 'nothing');
+    expect(plan.displaced).toEqual([]);
+    expect(exportWarnings(score, 'abc')).toEqual([]);
+    expect(count(generateABC(score, score.bpm), '"Am"')).toBe(1);
+  });
+});
+
+describe('one chord listed before and after another on its beat', () => {
+  it('is the one written, and only the other is reported', () => {
+    const a = { id: 'a', measure: 0, quant: 16, symbol: 'Am' };
+    const b = { id: 'b', measure: 0, quant: 16, symbol: 'C' };
+    const score: Score = { ...scoreOf([['w'], ['q q h']]), chordTrack: [a, b, a] };
+    const plan = planChordExport(score, (measure) => padMeasureForExport(measure, 64), 'nothing');
+    expect(plan.chordAt(1, 0, 16)).toBe(a);
+    expect(plan.displaced).toEqual([b]);
+    expect(exportWarnings(score, 'abc')).toEqual([
+      'Chord symbol "C" in bar 1 shares its beat with a later chord symbol and was left out',
+    ]);
+  });
+});
+
+describe('a chord symbol with a double quote in it', () => {
+  const score: Score = {
+    ...scoreOf([['w']]),
+    chordTrack: [{ id: 'a', measure: 0, quant: 0, symbol: 'C"x' }],
+  };
+
+  it('is left out of ABC, which cannot write it, and the export says so', () => {
+    const abc = generateABC(score, score.bpm);
+    expect(abc).not.toContain('"');
+    const result = parseABC(abc);
+    expect(result.ok && notesByBar(result.score)).toEqual(notesByBar(score));
+    expect(exportWarnings(score, 'abc')).toEqual([
+      'Chord symbol "C"x" in bar 1 cannot be written in ABC and was left out',
+    ]);
+  });
+
+  it('leaves the MusicXML document sound', () => {
+    expect(validateMusicXmlStructure(generateMusicXML(score))).toEqual([]);
+  });
+});
+
+describe('a meter with markup in it', () => {
+  it('is escaped in MusicXML', () => {
+    const xml = generateMusicXML({ ...scoreOf([['w']]), timeSignature: '4/4<x>&' });
+    expect(xml).toContain('<beat-type>4&lt;x&gt;&amp;</beat-type>');
+  });
+});
+
+describe('a pickup only the lower staff marks', () => {
+  it('is still numbered and written as a pickup in MusicXML', () => {
+    const score = scoreOf(
+      [
+        ['q', 'w'],
+        ['q', 'w'],
+      ],
+      { pickup: true }
+    );
+    delete score.staves[0].measures[0].isPickup;
+    const xml = generateMusicXML(score);
+    expect(xml.match(/<measure [^>]*>/g)).toEqual([
+      '<measure number="0" implicit="yes">',
+      '<measure number="1">',
+    ]);
+  });
+});
+
+describe('an empty bar that has no fixed length', () => {
+  it('lasts as long as the same bar of the longest staff, not as the first bar', () => {
+    const score = scoreOf(
+      [
+        ['q', 'q'],
+        ['q', 'h'],
+        ['q', ''],
+        ['q', 'e'],
+      ],
+      { meter: 'none' }
+    );
+    score.chordTrack = [];
+    const voices = generateABC(score, score.bpm)
+      .split(/V:\d[^\n]*\n/)
+      .slice(1);
+    expect(voices.map((voice) => voice.trim().split(' | ')[1])).toEqual([
+      'c |]',
+      'E2 |]',
+      'z2 |]',
+      'C,/2 |]',
+    ]);
+  });
+
+  it('is written beside a tuplet the other staff leaves unfinished', () => {
+    const score = scoreOf(
+      [
+        ['', 'w'],
+        ['T', 'w'],
+      ],
+      { pickup: true }
+    );
+    score.staves[1].measures[0].events.pop();
+    score.chordTrack = [{ id: 'c', measure: 1, quant: 0, symbol: 'G' }];
+    const upper = generateABC(score, score.bpm).split('V:2')[0].split('V:1')[1];
+    // A bar of rests, a shade off the unfinished tuplet's length, keeps bar 2 in its place.
+    expect(upper).toMatch(/z[^|]* \| \[M:4\/4\]"G"c4/);
+    const result = parseABC(generateABC(score, score.bpm));
+    expect(result.ok && anchors(result.score.chordTrack)).toEqual([[1, 0, 'G']]);
+  });
+});
+
+describe('what an export leaves out is worked out for the format it is written in', () => {
+  // An empty bar of 5/4 is one whole-bar rest in MusicXML, and a whole rest then a quarter in ABC.
+  const score: Score = {
+    ...scoreOf([[''], ['']], { meter: '5/4' }),
+    chordTrack: [{ id: 'c', measure: 0, quant: 64, symbol: 'G' }],
+  };
+
+  it('ABC has a rest on the fifth beat to carry the chord', () => {
+    expect(exportWarnings(score, 'abc')).toEqual([]);
+    expect(generateABC(score, score.bpm)).toContain('z4 "G"z |]');
+  });
+
+  it('MusicXML has not, and says so', () => {
+    expect(exportWarnings(score, 'musicxml')).toEqual([
+      'Chord symbol "G" in bar 1 is not on the start of a note or rest and was left out',
+    ]);
+    expect(count(generateMusicXML(score), '<harmony>')).toBe(0);
   });
 });

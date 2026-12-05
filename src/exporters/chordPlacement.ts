@@ -29,6 +29,12 @@ export interface ChordExportPlan {
   displaced: ChordSymbol[];
 }
 
+/**
+ * ABC writes a chord symbol between double quotes and has no way to write a quote inside them:
+ * one in the symbol would end it early and spill the rest into the tune.
+ */
+export const canWriteAbcChord = (symbol: string): boolean => !/["\r\n]/.test(symbol);
+
 const slot = (staffIndex: number, measureIndex: number, quant: number): string =>
   `${staffIndex}:${measureIndex}:${quantizeChordAnchor(quant)}`;
 
@@ -81,14 +87,16 @@ export const planChordExport = (
     // Two chords on one beat: the later one is written, as before.
     const key = slot(staffIndex, chord.measure, quant);
     const earlier = placed.get(key);
-    if (earlier) displaced.push(earlier);
+    if (earlier && earlier !== chord) displaced.push(earlier);
     placed.set(key, chord);
   }
 
+  // A chord object listed more than once can be displaced and then written after all.
+  const written = new Set(placed.values());
   return {
     chordAt: (staffIndex, measureIndex, quant) => placed.get(slot(staffIndex, measureIndex, quant)),
     unplaced,
-    displaced,
+    displaced: [...new Set(displaced)].filter((chord) => !written.has(chord)),
   };
 };
 

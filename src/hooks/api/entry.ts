@@ -151,15 +151,52 @@ const invalidDuration = (method: 'addNote' | 'addRest', duration: unknown) => ({
  * grid (half of a dotted sixty-fourth, say) has no such spelling: the entry is refused rather
  * than written short.
  */
+const UNSPLITTABLE =
+  'This value cannot be split across the barline here: a part would be shorter than a sixty-fourth note';
+
+/** `quants` as note values, or null when it is off the 64th-note grid. */
+const spell = (quants: number) => {
+  // A bar of tuplets adds up a hair off the grid (seven 7:4 eighths make 31.999999999999993).
+  const onGrid = Math.round(quants);
+  if (Math.abs(onGrid - quants) > 1e-6) return null;
+  const parts = getBreakdownOfQuants(onGrid);
+  return parts.reduce((sum, part) => sum + part.quants, 0) === onGrid ? parts : null;
+};
+
 const exactParts = (quants: number) => {
-  const parts = getBreakdownOfQuants(quants);
-  const written = parts.reduce((sum, part) => sum + part.quants, 0);
-  if (Math.abs(written - quants) > 1e-6) {
-    throw new Error(
-      'This value cannot be split across the barline here: a part would be shorter than a sixty-fourth note'
-    );
-  }
+  const parts = spell(quants);
+  if (!parts) throw new Error(UNSPLITTABLE);
   return parts;
+};
+
+/**
+ * The room left in a bar, with a bar that is full but for a rounding error counted as full:
+ * tuplets add up a hair short of the grid (two 7:4 septuplets come to 63.99999999999998).
+ */
+const roomLeft = (capacity: number) => (capacity < 1e-6 ? 0 : capacity);
+
+/**
+ * Why the value cannot be entered at the cursor, or null: it would have to be split at the
+ * barline into a part with no spelling. Asked BEFORE anything is written or the cursor moves, so
+ * a refusal leaves the score, the selection and any transaction the host has open as they were.
+ */
+const findSplitProblem = (ctx: APIContext, duration: string, dotted: boolean): string | null => {
+  const sel = ctx.getSelection();
+  const score = ctx.getScore();
+  const staff = score.staves[sel.measureIndex === null ? 0 : sel.staffIndex];
+  const measure = staff?.measures[sel.measureIndex ?? 0];
+  if (!measure) return null; // the entry itself reports a missing staff or measure
+  const capacity = roomLeft(
+    getRemainingCapacity(
+      measure,
+      computeStartQuant(measure, sel.eventId),
+      getMeasureCapacity(score.timeSignature)
+    )
+  );
+  const noteQuants = getNoteDuration(duration, dotted);
+  // It fits, or the bar is full and the whole value goes to the next one: nothing to split.
+  if (noteQuants <= capacity || capacity <= 0) return null;
+  return spell(capacity) && spell(noteQuants - capacity) ? null : UNSPLITTABLE;
 };
 
 /**
@@ -208,10 +245,12 @@ function executeInsertion(
     // If this is an overflow continuation, start at quant 0 to overwrite existing content
     const startQuant = isOverflowContinuation ? 0 : computeStartQuant(originalMeasure, sel.eventId);
 
-    const capacity = getRemainingCapacity(
-      originalMeasure,
-      startQuant,
-      getMeasureCapacity(getScore().timeSignature)
+    const capacity = roomLeft(
+      getRemainingCapacity(
+        originalMeasure,
+        startQuant,
+        getMeasureCapacity(getScore().timeSignature)
+      )
     );
     const noteQuants = state.remainder ?? getNoteDuration(config.duration, config.dotted);
 
@@ -482,7 +521,10 @@ function executeInsertion(
         anchor: null,
       });
 
-      state.remainder = remainingQuants;
+      // With no room left in this bar nothing of the value has been written yet: it goes into
+      // the next bar whole, as asked, not re-spelled as the tail of a split.
+      const started = state.remainder !== null || eventsToInsert.length > 0;
+      state.remainder = started ? remainingQuants : null;
       state.isOverflowContinuation = true; // Signal next iteration to start at quant 0
 
       // Continue loop to handle next measure
@@ -583,6 +625,13 @@ export const createEntryMethods = (
         }
       }
 
+      const unsplittable = findSplitProblem(ctx, duration, dotted);
+      if (unsplittable) {
+        setResult({ ok: false, status: 'error', method: 'addNote', message: unsplittable, code: 'ADD_NOTE_FAILED' });
+        return this;
+      }
+
+      const selectionBefore = ctx.getSelection();
       this.beginTransaction();
 
       try {
@@ -612,6 +661,8 @@ export const createEntryMethods = (
         });
       } catch (e) {
         this.rollbackTransaction();
+        // The entry may have moved the cursor on before it failed; put it back.
+        ctx.syncSelection(selectionBefore);
         setResult({
           ok: false,
           status: 'error',
@@ -662,6 +713,13 @@ export const createEntryMethods = (
         }
       }
 
+      const unsplittable = findSplitProblem(ctx, duration, dotted);
+      if (unsplittable) {
+        setResult({ ok: false, status: 'error', method: 'addRest', message: unsplittable, code: 'ADD_REST_FAILED' });
+        return this;
+      }
+
+      const selectionBefore = ctx.getSelection();
       this.beginTransaction();
 
       try {
@@ -690,6 +748,8 @@ export const createEntryMethods = (
         });
       } catch (e) {
         this.rollbackTransaction();
+        // The entry may have moved the cursor on before it failed; put it back.
+        ctx.syncSelection(selectionBefore);
         setResult({
           ok: false,
           status: 'error',

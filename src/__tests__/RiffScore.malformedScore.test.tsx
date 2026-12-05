@@ -4,14 +4,14 @@
  * the selection and the history are as they were, and nothing is unmounted.
  */
 import React from 'react';
-import { act, render, renderHook } from '@testing-library/react';
+import { act, fireEvent, render, renderHook, screen } from '@testing-library/react';
 import { RiffScore } from '../RiffScore';
 import type { MusicEditorAPI } from '../api.types';
 import { useScoreAPI } from '../hooks/api';
 import { ScoreProvider } from '../context/ScoreContext';
 import { ThemeProvider } from '../context/ThemeContext';
 import { DEFAULT_RIFF_CONFIG } from '../types';
-import { JUNK, mutate, paged, pathsOf, sound } from './helpers/scoreSweep';
+import { JUNK, event, mutate, paged, pathsOf, sound } from './helpers/scoreSweep';
 
 jest.mock('../hooks/audio/useMIDI', () => ({ useMIDI: () => ({ midiStatus: {} }) }));
 jest.mock('../engines/toneEngine', () => ({
@@ -216,6 +216,74 @@ describe('a malformed score offered to a mounted editor', () => {
       expect(api.getScore().layout).toMatchObject({ pageSize: 'letter', margins: 'normal' });
       expect(container.querySelector('svg')).not.toBeNull();
     });
+
+    it('imports one as JSON too', () => {
+      const { api, container } = mount('page-partial-import');
+      act(() => {
+        api.import('json', JSON.stringify({ ...sound(), layout: { viewMode: 'page' } }));
+      });
+      expect(api.result.ok).toBe(true);
+      expect(api.getViewMode()).toBe('page');
+      expect(api.getScore().layout).toMatchObject({ pageSize: 'letter', staffSize: 60 });
+      expect(container.querySelector('svg')).not.toBeNull();
+    });
+
+    it('takes a layout field named as undefined for one left out', () => {
+      const { api, container } = mount('page-undefined');
+      act(() => {
+        api.loadScore({
+          ...sound(),
+          layout: { viewMode: 'page', pageSize: undefined, margins: undefined },
+        } as never);
+      });
+      expect(api.result.ok).toBe(true);
+      expect(api.getScore().layout).toMatchObject({
+        viewMode: 'page',
+        pageSize: 'letter',
+        margins: 'normal',
+      });
+      expect(container.querySelector('svg')).not.toBeNull();
+    });
+
+    it('keeps the page the editor is set to for the fields such a layout leaves out', () => {
+      const { api, container } = mount('page-partial-kept');
+      act(() => {
+        api.setLayoutConfig({ pageSize: 'a4', margins: 'wide' });
+      });
+      act(() => {
+        api.loadScore({ ...sound(), layout: { viewMode: 'page', margins: 'narrow' } } as never);
+      });
+      expect(api.result.ok).toBe(true);
+      // What the score names wins; what it leaves out stays as the editor had it.
+      expect(api.getScore().layout).toMatchObject({
+        viewMode: 'page',
+        margins: 'narrow',
+        pageSize: 'a4',
+      });
+      expect(container.querySelector('svg')).not.toBeNull();
+    });
+  });
+
+  it('Escape works on a note in a bar only the lower staff has', () => {
+    const { api } = mount('escape-lower');
+    const score = sound();
+    score.staves[0].measures.pop();
+    score.staves[1].measures[1].events = [event('l2a', 'whole', ['G2', 'B2'])];
+    act(() => {
+      api.loadScore(score);
+    });
+    act(() => {
+      api.select(1, 1, 0, 0);
+    });
+    const canvas = screen.getByRole('application');
+    act(() => {
+      canvas.focus();
+    });
+    // The first Escape widens one note of a chord to the whole chord.
+    expect(() => fireEvent.keyDown(canvas, { key: 'Escape' })).not.toThrow();
+    const selection = api.getSelection();
+    expect(selection).toMatchObject({ staffIndex: 1, measureIndex: 1, eventId: 'l2a' });
+    expect(selection.selectedNotes).toHaveLength(2);
   });
 
   describe('as config.score', () => {
@@ -232,10 +300,72 @@ describe('a malformed score offered to a mounted editor', () => {
       ['a tempo in words', { bpm: 'fast' }],
       ['a title that is an object', { title: {} }],
     ])('%s is set aside and the staves are kept', (_name, header) => {
-      const { api, container } = mount('config-header', { staves, chordTrack, ...header });
+      const { title, timeSignature, keySignature, bpm } = sound();
+      const expected = { title, timeSignature, keySignature, bpm, chordTrack };
+      const { api, container } = mount('config-header', { ...expected, staves, ...header });
       expect(container.querySelector('svg')).not.toBeNull();
       expect(upperBar(api)).toBe(5);
       expect(warn.mock.calls.flat().join(' ')).toContain('config.score ignored');
+      // Only the field that is wrong is set aside; it reads as the default.
+      const fallback = { title: 'Untitled', timeSignature: '4/4', keySignature: 'C', bpm: 120 };
+      const [field] = Object.keys(header) as (keyof typeof expected)[];
+      const score = api.getScore();
+      for (const name of Object.keys(expected) as (keyof typeof expected)[]) {
+        if (name !== field) expect(score[name]).toEqual(expected[name]);
+      }
+      if (field === 'chordTrack') expect(score.chordTrack ?? []).toEqual([]);
+      else expect(score[field]).toBe(fallback[field]);
+    });
+
+    it('bad staves are set aside and the header is kept over generated ones', () => {
+      const { title, timeSignature, keySignature, bpm } = sound();
+      const { api, container } = mount('config-bad-staves', {
+        title,
+        timeSignature,
+        keySignature,
+        bpm,
+        chordTrack,
+        staves: [{ measures: [{ id: 'm', events: null }] }],
+      });
+      expect(container.querySelector('svg')).not.toBeNull();
+      expect(api.getScore()).toMatchObject({ title, timeSignature, keySignature, bpm });
+      expect(api.getScore().staves[0].keySignature).toBe(keySignature);
+      expect(warn.mock.calls.flat().join(' ')).toContain('config.score ignored');
+    });
+
+    it('keeps the header when it is the template that cannot be followed', () => {
+      const { api, container } = mount('config-template', {
+        measureCount: Infinity,
+        title: 'Keep',
+        timeSignature: '3/4',
+      });
+      expect(container.querySelector('svg')).not.toBeNull();
+      expect(api.getScore()).toMatchObject({ title: 'Keep', timeSignature: '3/4' });
+    });
+
+    it('reads a header field given as null as the default', () => {
+      const { api } = mount('config-null', { ...sound(), bpm: null, title: null });
+      expect(api.getScore()).toMatchObject({ bpm: 120, title: 'Untitled', keySignature: 'G' });
+      expect(api.export('abc')).toContain('Q:1/4=120');
+    });
+
+    it('with nothing sound it still starts from a complete default score', () => {
+      const { api, container } = mount('config-nothing', {
+        title: {},
+        timeSignature: 42,
+        keySignature: 'constructor',
+        bpm: 'fast',
+        chordTrack: [null],
+        staves: [null],
+      });
+      expect(container.querySelector('svg')).not.toBeNull();
+      expect(api.getScore()).toMatchObject({
+        title: 'Untitled',
+        timeSignature: '4/4',
+        keySignature: 'C',
+        bpm: 120,
+      });
+      expect(api.export('abc')).not.toContain('undefined');
     });
 
     it.each([

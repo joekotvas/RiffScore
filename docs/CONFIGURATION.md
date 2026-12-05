@@ -154,9 +154,9 @@ its own chords, and `chord.recognition` replaces the chord track when enabled.
 
 The score is checked before it is used. Where the editor cannot hold it (see
 [malformed scores](./API.md#malformed-scores)) a console warning names the problem and what is
-sound is kept instead of failing to render: the staves without a bad title, key, meter, tempo or
-chord track; or those over the generated staves when it is the staves that are bad; and failing
-both, the default staves.
+sound is kept instead of failing to render, field by field: a title, key, meter, tempo or chord
+track that cannot be held reads as the default while the others stand, and staves that cannot be
+held give way to the generated ones.
 
 ### ABC Mode
 

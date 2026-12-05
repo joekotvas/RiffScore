@@ -1157,6 +1157,12 @@ class TuneBuilder {
       this.warnings.add(`tuplet:${tok.p}`, `Invalid tuplet "(${tok.p}" was ignored`, tok.line);
       return;
     }
+    // "(3:0:3" or "(3:2:0": notes in the time of none, or a group of none.
+    if ((tok.q ?? 1) < 1 || (tok.r ?? 1) < 1) {
+      const written = `(${tok.p}:${tok.q ?? ''}:${tok.r ?? ''}`;
+      this.warnings.add(`tuplet:${written}`, `Invalid tuplet "${written}" was ignored`, tok.line);
+      return;
+    }
     if (voice.tuplet) {
       this.warnings.add(
         'tuplet-nested',

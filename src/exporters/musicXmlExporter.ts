@@ -600,15 +600,22 @@ export const generateMusicXML = (score: Score): string => {
   // <measure number="0" implicit="yes"> and the following measures are numbered
   // from 1 (standard MusicXML anacrusis convention). Without a pickup, numbering
   // starts at 1 as usual.
-  const hasPickup = staves[0]?.measures[0]?.isPickup === true;
+  const hasPickup = staves.some((staff) => staff.measures[0]?.isPickup === true);
   const measureNumberFor = (mIndex: number): number => (hasPickup ? mIndex : mIndex + 1);
   const isImplicit = (mIndex: number): boolean => hasPickup && mIndex === 0;
   const measureSpanQuantsFor = (mIndex: number): number => {
     if (timeSig === 'none') return measureTiming.spans[mIndex];
     if (!isImplicit(mIndex)) return measureCapacity;
 
-    const firstMeasure = staves[0]?.measures[mIndex];
-    const pickupSpan = firstMeasure ? measureQuantSum(firstMeasure.events) : 0;
+    // The pickup lasts as long as the longest staff's: a staff that leaves it empty (the top
+    // staff included) rests for that long, not for a whole bar.
+    const pickupSpan = Math.max(
+      0,
+      ...staves.map((staff) => {
+        const measure = staff.measures[mIndex];
+        return measure ? measureQuantSum(measure.events) : 0;
+      })
+    );
     return pickupSpan > 0 ? pickupSpan : measureCapacity;
   };
 
@@ -688,8 +695,8 @@ export const generateMusicXML = (score: Score): string => {
         ${
           timeSig === 'none'
             ? '<senza-misura/>'
-            : `<beats>${timeSig.split('/')[0]}</beats>
-        <beat-type>${timeSig.split('/')[1]}</beat-type>`
+            : `<beats>${escapeXml(timeSig.split('/')[0])}</beats>
+        <beat-type>${escapeXml(timeSig.split('/')[1] ?? '')}</beat-type>`
         }
       </time>`;
       if (isGrandStaff) {

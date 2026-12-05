@@ -51,14 +51,12 @@ export const abcBarEvents = (
     if (events.length > 0) return events;
     const span = Math.max(
       0,
-      ...staves.map((staff) => {
-        const { quants, partialTuplet } = sumQuants(staff.measures[measureIndex]?.events ?? []);
-        return partialTuplet ? 0 : quants;
-      })
+      ...staves.map((staff) => sumQuants(staff.measures[measureIndex]?.events ?? []).quants)
     );
-    const whole = Math.round(span);
-    // Rests are spelled on the 64th grid; a length off it is left to the bar's own content.
-    return whole > 0 && Math.abs(whole - span) < 1e-6 ? createRestsForRange(whole) : [];
+    // Rests are spelled on the 64th grid, so a length off it (a tuplet left unfinished in the
+    // other staff) is rounded: a bar a shade short still keeps every later bar in its place,
+    // and a bar left out does not.
+    return span > 0 ? createRestsForRange(Math.max(1, Math.round(span))) : [];
   };
 };
 

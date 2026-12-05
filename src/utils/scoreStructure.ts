@@ -19,7 +19,7 @@
  *
  * @tested src/__tests__/scoreStructure.test.ts
  */
-import { Score, migrateScore } from '@/types';
+import { LayoutConfig, Score, migrateScore } from '@/types';
 import { getMeasureCapacity } from '@/constants';
 import { DEFAULT_LAYOUT_CONFIG, MARGIN_PRESETS, PAGE_DIMENSIONS } from '@/config';
 import { findEventProblem, isBag, isCount } from './validation';
@@ -168,6 +168,20 @@ export const findScoreStructureProblem = (score: unknown): string | null => {
   return findChordTrackProblem(score.chordTrack, typeof score.schemaVersion === 'number');
 };
 
+/**
+ * `layout` with every field present: what it leaves out (or names as `null` / `undefined`, which
+ * a spread would let punch a hole) comes from `current`, the layout the editor is in, and then
+ * from the defaults. Page view reads every field.
+ */
+export const completeLayout = (
+  layout: Partial<LayoutConfig> | null | undefined,
+  current?: Partial<LayoutConfig> | null
+): LayoutConfig => {
+  const named = (given: Partial<LayoutConfig> | null | undefined) =>
+    Object.fromEntries(Object.entries(given ?? {}).filter(([, value]) => value != null));
+  return { ...DEFAULT_LAYOUT_CONFIG, ...named(current), ...named(layout) };
+};
+
 export type ExternalScore = { ok: true; score: Score } | { ok: false; error: string };
 
 const unreadable = (e: unknown): ExternalScore => ({
@@ -176,26 +190,21 @@ const unreadable = (e: unknown): ExternalScore => ({
   error: `could not be read (${e instanceof Error ? e.message : String(e)})`,
 });
 
-/** Migrate, check what migration made of it, and complete what may be left out. */
+/** Migrate, and check what migration made of it. */
 const settle = (input: unknown): ExternalScore => {
   const score = migrateScore(input as Partial<Score>);
   // Migration can bring other parts of the input into the staves (a legacy top-level
   // `measures`, a meter kept on the staff), so the result is checked, not only the input.
   const problem = findScoreStructureProblem(score);
-  if (problem) return { ok: false, error: problem };
-  // A layout that leaves fields out (`{ viewMode: 'page' }`) is completed from the defaults:
-  // page view reads every field.
-  return {
-    ok: true,
-    score: score.layout
-      ? { ...score, layout: { ...DEFAULT_LAYOUT_CONFIG, ...score.layout } }
-      : score,
-  };
+  return problem ? { ok: false, error: problem } : { ok: true, score };
 };
 
 /**
  * Read a score handed in from outside. Returns it migrated to the current schema, or the reason
  * it cannot be held. Never throws, whatever it is given.
+ *
+ * A layout that leaves fields out (`{ viewMode: 'page' }`) is returned as it came: the load
+ * itself completes it from the layout the editor is in (`LoadScoreCommand`).
  */
 export const readExternalScore = (input: unknown): ExternalScore => {
   try {
@@ -209,12 +218,15 @@ export const readExternalScore = (input: unknown): ExternalScore => {
 /**
  * Read the score an editor starts from (`config.score`, `ScoreProvider initialScore`). It may be
  * partial: migration supplies what is left out, so only what migration makes of it is checked.
- * Never throws.
+ * There is no editor layout yet for a partial `layout` to rest on, so it is completed from the
+ * defaults: page view reads every field. Never throws.
  */
 export const readSeedScore = (input: unknown): ExternalScore => {
   try {
     if (!isBag(input)) return { ok: false, error: 'the score must be an object' };
-    return settle(input);
+    const read = settle(input);
+    if (!read.ok || !read.score.layout) return read;
+    return { ok: true, score: { ...read.score, layout: completeLayout(read.score.layout) } };
   } catch (e) {
     return unreadable(e);
   }

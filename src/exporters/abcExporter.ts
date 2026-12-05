@@ -1,6 +1,6 @@
 import { NOTE_TYPES, KEY_SIGNATURES } from '@/constants';
 import { abcBarEvents, metadataForExport } from './exportNormalize';
-import { chordExportPlan } from './chordPlacement';
+import { canWriteAbcChord, chordExportPlan } from './chordPlacement';
 import {
   getActiveStaff,
   Score,
@@ -246,7 +246,7 @@ export const generateABC = (score: Score, bpm: number): string => {
 
         // Chord symbol placed on this event (see chordPlacement).
         const chord = chordPlan.chordAt(staffIndex, measureIndex, localQuant);
-        if (chord) prefix += `"${chord.symbol}"`;
+        if (chord && canWriteAbcChord(chord.symbol)) prefix += `"${chord.symbol}"`;
 
         // Handle Tuplets. Use the explicit (p:q:r form so non-triplet ratios
         // export correctly: (5:4:5 = 5 notes in the time of 4, for 5 notes.

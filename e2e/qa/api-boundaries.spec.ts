@@ -148,7 +148,7 @@ test('page view opens a partial layout and staves of different lengths; a value 
 }) => {
   const { editor, errors } = await openEditor(page);
 
-  const outcome = await page.evaluate(() => {
+  const loaded = await page.evaluate(() => {
     const api = window.riffScore.get('qa')!;
     const note = (id: string, duration: string, pitch: string) => ({
       id,
@@ -174,8 +174,19 @@ test('page view opens a partial layout and staves of different lengths; a value 
       // Only the view is named: the rest of the layout comes from the defaults.
       layout: { viewMode: 'page' },
     } as never);
-    const loaded = { ok: api.result.ok, code: api.result.code, view: api.getViewMode() };
+    return { ok: api.result.ok, code: api.result.code, view: api.getViewMode() };
+  });
 
+  // The page is drawn, with both bars of the upper staff and the one bar the lower staff has,
+  // before anything else is asked of the editor.
+  expect(loaded).toEqual({ ok: true, code: 'SCORE_VALIDATION_WARNINGS', view: 'page' });
+  await expect(editor.locator('[data-page-index="0"]')).toBeVisible();
+  await expect(editor.locator('[data-page-size="letter"]')).toBeVisible();
+  await expect(editor.locator('[data-note-hit-area]')).toHaveCount(3);
+  expect(errors).toEqual([]);
+
+  const outcome = await page.evaluate(() => {
+    const api = window.riffScore.get('qa')!;
     // A whole note entered three eighths before the barline: 24 quants here, 40 in the next bar.
     api.setViewMode('scroll').reset('treble', 2).select(0);
     api.addRest('half').addRest('eighth').addNote('C4', 'whole');
@@ -186,11 +197,10 @@ test('page view opens a partial layout and staves of different lengths; a value 
     // The third event is the note; taking its notes away would leave nothing to draw.
     api.select(0, 0, 2).updateEvent({ notes: [] });
     const hatch = { ok: api.result.ok, code: api.result.code };
-    return { loaded, bars, hatch };
+    return { bars, hatch };
   });
 
   expect(outcome).toEqual({
-    loaded: { ok: true, code: 'SCORE_VALIDATION_WARNINGS', view: 'page' },
     bars: [
       ['half', 'eighth', 'quarter.'],
       ['half', 'eighth'],

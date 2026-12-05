@@ -374,6 +374,43 @@ describe('ScoreAPI entry durations', () => {
       expect(api().result.ok).toBe(true);
       expect(api().getScore().staves[0].measures[0].events[0].dotted).toBe(true);
     });
+
+    it.each([
+      ['yes', true],
+      [1, true],
+      [0, false],
+      [null, false],
+    ])('stores a dot given as %p as %p, never as it came', (given, stored) => {
+      const api = setup();
+      act(() => {
+        api()
+          .addNote('C4', 'quarter')
+          .select(0, 0, 0)
+          .updateEvent({ dotted: given as never });
+      });
+      expect(api().result.ok).toBe(true);
+      expect(api().getScore().staves[0].measures[0].events[0].dotted).toBe(stored);
+    });
+  });
+
+  describe('setDuration', () => {
+    it.each([
+      ['yes', true],
+      [0, false],
+    ])('stores a dot given as %p as %p', (given, stored) => {
+      const api = setup();
+      act(() => {
+        api()
+          .addNote('C4', 'quarter')
+          .select(0, 0, 0)
+          .setDuration('half', given as never);
+      });
+      expect(api().result.ok).toBe(true);
+      expect(api().getScore().staves[0].measures[0].events[0]).toMatchObject({
+        duration: 'half',
+        dotted: stored,
+      });
+    });
   });
 
   describe('a pitch with no octave', () => {
@@ -495,6 +532,166 @@ describe('ScoreAPI entry durations', () => {
         expect(failures).toEqual([]);
       }
     );
+
+    it('writes the whole remainder over what the next bar already holds', () => {
+      const api = setup();
+      act(() => {
+        // Bar 2 is full of quarter notes; bar 1 has room for a dotted quarter.
+        api().select(1);
+        api().addNote('G4', 'quarter').addNote('G4', 'quarter');
+        api().addNote('G4', 'quarter').addNote('G4', 'quarter');
+        api().select(0);
+        api().addRest('half').addRest('eighth');
+        api().addNote('C4', 'whole');
+      });
+      expect(api().result.ok).toBe(true);
+      const score = api().getScore();
+      expect(validateScore(score).valid).toBe(true);
+      const [, second] = score.staves[0].measures;
+      // A half tied to an eighth of the new note, then what was not written over.
+      expect(second.events.slice(0, 2).map((e) => [e.duration, e.notes[0].pitch])).toEqual([
+        ['half', 'C4'],
+        ['eighth', 'C4'],
+      ]);
+      expect(second.events.slice(0, 2).map((e) => !!e.notes[0].tied)).toEqual([true, false]);
+      const sounding = score.staves[0].measures
+        .flatMap((m) => m.events)
+        .filter((e) => e.notes[0]?.pitch === 'C4')
+        .reduce((sum, e) => sum + getNoteDuration(e.duration, e.dotted, e.tuplet), 0);
+      expect(sounding).toBe(64);
+    });
+
+    it('carries a value whole into the next bar when this one has no room left', () => {
+      const api = setup();
+      act(() => {
+        api().addNote('D4', 'half').addNote('D4', 'half');
+        // Nothing needs splitting: the bar is full, so the dotted sixty-fourth starts the next.
+        api().addNote('C4', 'sixtyfourth', true);
+      });
+      expect(api().result.ok).toBe(true);
+      expect(api().getScore().staves[0].measures[1].events).toMatchObject([
+        { duration: 'sixtyfourth', dotted: true },
+      ]);
+    });
+
+    it('writes a dotted whole as one note after a full bar of 3/2', () => {
+      const api = setup();
+      act(() => {
+        api().setTimeSignature('3/2');
+        api().select(0);
+        api().addNote('D4', 'whole', true);
+        api().addNote('C4', 'whole', true);
+      });
+      expect(api().result.ok).toBe(true);
+      expect(api().getScore().staves[0].measures[1].events).toMatchObject([
+        { duration: 'whole', dotted: true, notes: [{ pitch: 'C4' }] },
+      ]);
+    });
+
+    it('splits at the barline of a bar whose tuplets add up a hair off the grid', () => {
+      const api = setup();
+      const rest = (id: string) => ({
+        id,
+        duration: 'quarter',
+        dotted: false,
+        isRest: true,
+        notes: [{ id: `${id}n`, pitch: null, isRest: true }],
+      });
+      const septuplet = Array.from({ length: 7 }, (_, position) => ({
+        id: `s${position}`,
+        duration: 'eighth',
+        dotted: false,
+        notes: [{ id: `s${position}n`, pitch: 'E4' }],
+        tuplet: { ratio: [7, 4], groupSize: 7, position, baseDuration: 'eighth', id: 'sept' },
+      }));
+      act(() => {
+        const score = api().getScore();
+        api().loadScore({
+          ...score,
+          staves: [
+            {
+              ...score.staves[0],
+              measures: [
+                { id: 'm1', events: [...septuplet, rest('r1'), rest('r2')] },
+                { id: 'm2', events: [] },
+              ],
+            },
+          ],
+        } as never);
+      });
+      act(() => {
+        // After the septuplet, half a bar is left: the whole note is a half tied to a half.
+        api().select(0, 0, 7).addNote('C4', 'whole');
+      });
+      expect(api().result.ok).toBe(true);
+      const [first, second] = api().getScore().staves[0].measures;
+      expect(first.events.at(-1)).toMatchObject({ duration: 'half', notes: [{ tied: true }] });
+      expect(second.events).toMatchObject([{ duration: 'half', notes: [{ pitch: 'C4' }] }]);
+    });
+
+    it('counts a bar that tuplets fill a hair short of the grid as full', () => {
+      const api = setup();
+      const septuplet = (group: string) =>
+        Array.from({ length: 7 }, (_, position) => ({
+          id: `${group}${position}`,
+          duration: 'eighth',
+          dotted: false,
+          notes: [{ id: `${group}${position}n`, pitch: 'E4' }],
+          tuplet: { ratio: [7, 4], groupSize: 7, position, baseDuration: 'eighth', id: group },
+        }));
+      act(() => {
+        const score = api().getScore();
+        api().loadScore({
+          ...score,
+          staves: [
+            {
+              ...score.staves[0],
+              measures: [
+                { id: 'm1', events: [...septuplet('a'), ...septuplet('b')] },
+                { id: 'm2', events: [] },
+              ],
+            },
+          ],
+        } as never);
+      });
+      act(() => {
+        // Append cursor at the end of the first bar: the value starts the next one, unsplit.
+        api().select(0, 0, 13).move('right');
+        api().addNote('C4', 'sixtyfourth', true);
+      });
+      expect(api().result).toMatchObject({ ok: true });
+      expect(JSON.stringify(api().result.details ?? {})).not.toContain('split');
+      const [first, second] = api().getScore().staves[0].measures;
+      expect(first.events).toHaveLength(14);
+      expect(second.events).toMatchObject([{ duration: 'sixtyfourth', dotted: true }]);
+    });
+
+    it('a refusal leaves the cursor, and a transaction the host has open, as they were', () => {
+      const api = setup();
+      act(() => {
+        api().beginTransaction();
+        api().addNote('E4', 'quarter');
+        // 63 of the bar's 64 quants: a dotted sixty-fourth here would have to be split.
+        api().addRest('half').addRest('eighth', true).addRest('thirtysecond', true);
+      });
+      const selection = api().getSelection();
+      act(() => {
+        api().addNote('C4', 'sixtyfourth', true);
+      });
+      expect(api().result).toMatchObject({ ok: false, code: 'ADD_NOTE_FAILED' });
+      expect(api().getSelection()).toEqual(selection);
+      act(() => {
+        api().addNote('F4', 'sixtyfourth');
+        api().commitTransaction();
+      });
+      expect(durations(api().getScore())[0]).toEqual([
+        'quarter',
+        'half',
+        'eighth',
+        'thirtysecond',
+        'sixtyfourth',
+      ]);
+    });
 
     it('refuses a dotted sixty-fourth that would have to be split, and says why', () => {
       const api = setup();

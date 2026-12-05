@@ -65,8 +65,9 @@ const importJSON = (text: string): ImportTextResult => {
   // Nothing about the shape is taken on trust: valid JSON can still be no score at all.
   const read = readExternalScore(parsed);
   if (!read.ok) return { ok: false, format: 'json', error: read.error, warnings: [] };
-  const score = parsed as Score;
-  const validation = validateScore(read.score);
+  // What was checked is what is returned: the migrated copy, not the parsed object again.
+  const { score } = read;
+  const validation = validateScore(score);
   const warnings = validation.errors.map((err) =>
     err.measureIndex < 0
       ? `Staff ${err.staffIndex + 1}: ${err.reason}`
@@ -85,9 +86,13 @@ export const importScoreText = (text: string, requested?: ImportFormat): ImportT
     format = requested ?? detectImportFormat(text);
     if (format === 'json') return importJSON(text);
     const result = format === 'musicxml' ? parseMusicXML(text) : parseABC(text);
-    return result.ok
-      ? { ok: true, format, score: result.score, warnings: result.warnings }
-      : { ok: false, format, error: result.error, warnings: result.warnings };
+    if (!result.ok) return { ok: false, format, error: result.error, warnings: result.warnings };
+    // The parsers build the score themselves, from what the file says: a meter of a billion
+    // beats is theirs to write down, and the editor's to refuse, like any score from outside.
+    const read = readExternalScore(result.score);
+    return read.ok
+      ? { ok: true, format, score: read.score, warnings: result.warnings }
+      : { ok: false, format, error: read.error, warnings: result.warnings };
   } catch (e) {
     // The parsers report what they cannot read; this holds the promise for whatever they miss.
     return { ok: false, format, error: unreadable(e), warnings: [] };

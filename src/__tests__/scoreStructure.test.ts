@@ -63,6 +63,10 @@ describe('findScoreStructureProblem', () => {
     [{ ...sound(), keySignature: 'constructor' }, 'keySignature "constructor" is not a key'],
     [{ ...sound(), keySignature: 42 }, 'keySignature must be a string'],
     [
+      { ...sound(), staves: [{ ...sound().staves[0], keySignature: 'toString' }] },
+      'staves[0].keySignature "toString" is not a key',
+    ],
+    [
       { ...sound(), staves: [{ ...sound().staves[0], clef: 'valueOf' }] },
       'staves[0].clef "valueOf" is not a clef',
     ],
@@ -193,8 +197,15 @@ describe('readExternalScore', () => {
     expect(read).toEqual({ ok: false, error: 'staves[0].measures[0].events must be an array' });
   });
 
-  it('completes a layout that leaves fields out', () => {
+  it('leaves a layout as it came: the load completes it from the editor it is loaded into', () => {
     const read = readExternalScore({ ...sound(), layout: { viewMode: 'page' } });
+    expect(read.ok && read.score.layout).toEqual({ viewMode: 'page' });
+    const none = readExternalScore(sound());
+    expect(none.ok && 'layout' in none.score).toBe(false);
+  });
+
+  it('completes the layout of a score an editor starts from, which has no editor to rest on', () => {
+    const read = readSeedScore({ ...sound(), layout: { viewMode: 'page' } });
     expect(read.ok && read.score.layout).toEqual({
       pageSize: 'letter',
       margins: 'normal',
@@ -202,7 +213,7 @@ describe('readExternalScore', () => {
       systemSpacing: 'normal',
       viewMode: 'page',
     });
-    const none = readExternalScore(sound());
+    const none = readSeedScore(sound());
     expect(none.ok && 'layout' in none.score).toBe(false);
   });
 

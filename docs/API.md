@@ -223,27 +223,27 @@ Other staves, the chord track and the measure count are never touched. If chord 
 
 | Method | Signature | Status | Description |
 | :--- | :--- | :--- | :--- |
-| `loadScore` | `loadScore(score)` | ✅ | Load a `Score` object. A score without `layout` keeps the current layout configuration (view mode, page size, margins, …); a score that carries `layout` replaces it. A score the editor cannot hold is refused with `INVALID_SCORE` and nothing changes (see [malformed scores](#malformed-scores)). |
+| `loadScore` | `loadScore(score)` | ✅ | Load a `Score` object. A score without `layout` keeps the current layout configuration (view mode, page size, margins, …); a score that carries `layout` replaces it, and fields its `layout` leaves out stay as the editor has them. A score the editor cannot hold is refused with `INVALID_SCORE` and nothing changes (see [malformed scores](#malformed-scores)). |
 | `reset` | `reset(template?, measures?)` | ✅ | Reset to blank score/template. |
-| `export` | `export(format)` | ✅ | Returns string (empty on error). `'json' \| 'abc' \| 'musicxml'`. Chord symbols are written wherever a staff starts a note or rest on their beat, not only on the top staff. A symbol that cannot be written in ABC or MusicXML (no staff starts on its beat, a later symbol shares its beat, or MusicXML has no way to name it) is left out: the export succeeds with `EXPORT_WARNINGS` and names each one in `details.warnings`. |
+| `export` | `export(format)` | ✅ | Returns string (empty on error). `'json' \| 'abc' \| 'musicxml'`. Chord symbols are written wherever a staff starts a note or rest on their beat, not only on the top staff. A symbol that cannot be written in ABC or MusicXML (no staff starts on its beat, a later symbol shares its beat, MusicXML has no way to name it, or it holds a double quote, which ABC cannot write) is left out: the export succeeds with `EXPORT_WARNINGS` and names each one in `details.warnings`. |
 | `import` | `import(format, content)` | ✅ | Replace the score (undoable): `'abc'` (ABC notation — see [ABC Import](./ABC_IMPORT.md)), `'musicxml'` (text, or the `ArrayBuffer` / `Uint8Array` of a `.musicxml` or compressed `.mxl` file — see [MusicXML Import](./MUSICXML_IMPORT.md)) or `'json'` (what `export('json')` writes). Reports `IMPORT_WARNINGS` with `details.warnings` when parts of the input cannot be represented; `IMPORT_FAILED` leaves the score untouched. |
 
 ### Malformed scores
 
-`loadScore`, `import('json', …)`, `config.score` and `ScoreProvider initialScore` check a score's shape before they use it. The rule is the same for every field: a score is refused whole when the editor could not draw or export it, and accepted when it can. Refused are:
+`loadScore`, `import`, `config.score` and `ScoreProvider initialScore` check a score's shape before they use it; for ABC and MusicXML it is the score the parser built that is checked. The rule is the same for every field: a score is refused whole when the editor could not draw or export it, and accepted when it can. Refused are:
 
 - `staves`, `measures`, `events` or `notes` that are not arrays, or an entry in one that is not an object;
 - an event whose `duration` is not a canonical [note value](#note-values), an event with no notes that is not a rest, or a half-described `tuplet`;
 - a note whose `pitch` is neither `null` nor a string;
 - a `title`, `keySignature`, `clef` or metadata field that is not a string, or a `bpm` that is not a number;
 - a `timeSignature` with no `/` in it (other than `"none"` or an empty string), or one longer than sixty-four whole notes to the bar;
-- a `layout` that names a page size or margin preset that does not exist, or a `staffSize` that is not a number above zero (fields a layout leaves out are filled in from the defaults);
+- a `layout` that names a page size or margin preset that does not exist, or a `staffSize` that is not a number above zero (fields a layout leaves out stay as the editor has them, or come from the defaults when the editor starts from the score);
 - a `chordTrack` entry without a numeric position, or without a `measure` in a score stamped with the current `schemaVersion`;
 - a key, clef or chord symbol named after a property every object has (`constructor`, `__proto__`).
 
 The reason names the place, for example `staves[0].measures[2].events[1] duration "banana" is not a note value`.
 
-A refusal changes nothing: the score, the selection and the undo history are as they were. As `config.score`, what is sound is kept: the staves without a bad header, or the header over the template's staves, and failing both the default staves. As `ScoreProvider initialScore` the score is set aside for an empty one. Both say so with a console warning.
+A refusal changes nothing: the score, the selection and the undo history are as they were. As `config.score`, what is sound is kept, field by field: a title, meter, key, tempo or chord track that cannot be held reads as the default and the rest stands; staves that cannot be held give way to the template's. As `ScoreProvider initialScore` the score is set aside for an empty one. Both say so with a console warning.
 
 Musical problems in a well-formed score are a different matter. An over-full bar, an incomplete tuplet, staves of different lengths or a pitch that names no note (`"H4"`, `"C"` with no octave) still load, so that they can be fixed, and are reported as `SCORE_VALIDATION_WARNINGS` (or as import warnings). Such a pitch is drawn and exported as a stand-in. A meter that has a `/` but cannot be read is counted as 4/4. Ids are not required for a score to load.
 
@@ -476,7 +476,7 @@ api.clearStatus();
 | Unknown note value in `addNote` / `addRest` / `setDuration` / `updateEvent` | `ok: false`, `code: 'INVALID_DURATION'`; nothing changes. |
 | `updateEvent` props that would leave an event the editor cannot hold | `ok: false`, `code: 'INVALID_EVENT'`; nothing changes. |
 | Malformed score in `loadScore` | `ok: false`, `code: 'INVALID_SCORE'`, the reason in `message` and `details.error`; nothing changes. |
-| Malformed score in `import('json', …)` | `ok: false`, `code: 'IMPORT_FAILED'`; nothing changes. |
+| Malformed score in `import(…)`, in any format | `ok: false`, `code: 'IMPORT_FAILED'`; nothing changes. |
 | Chord symbol an ABC / MusicXML export cannot write | `ok: true`, `status: 'warning'`, `code: 'EXPORT_WARNINGS'`; `details.warnings` names each one. |
 | `export` unknown format | `ok: false`, `code: 'NOT_IMPLEMENTED'`; returns `''`. |
 
