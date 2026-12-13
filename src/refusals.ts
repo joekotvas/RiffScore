@@ -49,6 +49,7 @@ export type RefusalCode =
   | 'INVALID_PITCH'
   | 'INVALID_DURATION'
   | 'INVALID_EVENT'
+  | 'INVALID_REPEAT'
   | 'DURATION_OVERFLOW'
   | 'ADD_NOTE_FAILED'
   | 'ADD_REST_FAILED'
@@ -138,6 +139,7 @@ export const REFUSALS: Record<RefusalCode, RefusalSpec> = {
     message: (ctx) => `Invalid duration${ctx?.duration ? `: "${ctx.duration}"` : ''}`,
   },
   INVALID_EVENT: { severity: 'error', message: s('The event would not be valid notation') },
+  INVALID_REPEAT: { severity: 'error', message: s('The repeat would not be valid notation') },
   DURATION_OVERFLOW: {
     severity: 'error',
     // Single-sourced (previously three divergent messages at modification.ts).

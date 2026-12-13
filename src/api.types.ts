@@ -28,6 +28,7 @@ import type {
   ChordSymbol,
   ChordDisplayConfig,
   ChordPlaybackConfig,
+  RepeatSign,
   LayoutConfig,
   ScoreMetadata,
   AccidentalDisplay,
@@ -424,6 +425,33 @@ export interface MusicEditorAPI {
    * @status implemented
    */
   setMeasurePickup(isPickup: boolean): this;
+  /**
+   * Put a repeat sign on a measure: `'start'` (`|:`) on its left bar line, `'end'` (`:|`) on its
+   * right one. On a measure that has the sign this sets its play count.
+   * @param type - Which sign
+   * @param measureIndex - Defaults to the selection: its first measure for a start, its last for an end
+   * @param times - How often the section is played in all, for an `'end'` (default: 2)
+   * @status implemented
+   */
+  setRepeatSign(type: RepeatSign['type'], measureIndex?: number, times?: number): this;
+  /**
+   * Take a repeat sign off a measure (default: the selection, as for {@link setRepeatSign}).
+   * @status implemented
+   */
+  removeRepeatSign(type: RepeatSign['type'], measureIndex?: number): this;
+  /**
+   * Put an ending (volta) bracket over a run of measures, in place of any ending it overlaps.
+   * @param numbers - The passes that play it: `[1]`, or `[1, 2]` for one bracket over two passes
+   * @param startMeasureIndex - First measure under the bracket (default: the selected measures)
+   * @param endMeasureIndex - Last measure, inclusive (default: `startMeasureIndex`)
+   * @status implemented
+   */
+  setEnding(numbers: number[], startMeasureIndex?: number, endMeasureIndex?: number): this;
+  /**
+   * Remove the ending that covers a measure (default: the first selected one).
+   * @status implemented
+   */
+  removeEnding(measureIndex?: number): this;
 
   // --- Configuration ---
   /**

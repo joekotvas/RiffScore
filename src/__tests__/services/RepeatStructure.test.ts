@@ -113,6 +113,10 @@ describe('editing the structure', () => {
     expect(setRepeatSign({}, start(0)).repeatSigns).toEqual([start(0)]);
   });
 
+  test('the default play count is not written out', () => {
+    expect(setRepeatSign({ repeatSigns: [end(1, 3)] }, end(1, 2)).repeatSigns).toEqual([end(1)]);
+  });
+
   test('a removed sign leaves the others', () => {
     expect(removeRepeatSign({ repeatSigns: [start(1), end(1)] }, 'end', 1).repeatSigns).toEqual([
       start(1),

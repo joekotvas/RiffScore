@@ -114,7 +114,8 @@ const findChordTrackProblem = (chordTrack: unknown, placed: boolean): string | n
 const isPass = (value: unknown, least: number): boolean =>
   isCount(value) && value >= least && value <= REPEAT_TIMES.MAX;
 
-const findRepeatSignsProblem = (repeatSigns: unknown): string | null => {
+/** The first reason a list of repeat signs cannot be held, or null. */
+export const findRepeatSignsProblem = (repeatSigns: unknown): string | null => {
   if (repeatSigns === undefined || repeatSigns === null) return null;
   if (!Array.isArray(repeatSigns)) return 'repeatSigns must be an array';
   for (let r = 0; r < repeatSigns.length; r++) {
@@ -135,7 +136,8 @@ const findRepeatSignsProblem = (repeatSigns: unknown): string | null => {
   return null;
 };
 
-const findEndingsProblem = (endings: unknown): string | null => {
+/** The first reason a list of endings cannot be held, or null. */
+export const findEndingsProblem = (endings: unknown): string | null => {
   if (endings === undefined || endings === null) return null;
   if (!Array.isArray(endings)) return 'endings must be an array';
   for (let e = 0; e < endings.length; e++) {
