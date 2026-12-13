@@ -19,6 +19,8 @@ Score {
   bpm: number
   staves: Staff[]
   chordTrack?: ChordSymbol[]  // Sorted by position ascending
+  repeatSigns?: RepeatSign[]  // Sorted by measure; at most one start and one end on a measure
+  endings?: Ending[]          // Sorted by measure; they do not overlap
   metadata?: ScoreMetadata    // Title/composer/lyricist/copyright for display & export
   layout?: LayoutConfig       // Page/system layout configuration
 }
@@ -53,14 +55,14 @@ A grand staff contains two staves (treble + bass) visually connected by a brace.
 ```typescript
 Measure {
   id: string
-  isPickup?: boolean          // Anacrusis/upbeat
+  isPickup?: boolean          // Shorter than the meter on purpose: an upbeat, or part of a cut bar
   events: ScoreEvent[]
 }
 ```
 
 ### Pickup Measures
 
-A pickup measure (`isPickup: true`) precedes the first full measure. It may have fewer beats than the time signature indicates.
+A pickup measure (`isPickup: true`) precedes the first full measure. It may have fewer beats than the time signature indicates. The parts of a bar that a repeat sign cuts in two carry the same flag (see [§5b](#5b-repeats-and-endings)).
 
 ---
 
@@ -174,6 +176,39 @@ Stored chords can be rendered in different notation systems via `ChordDisplayCon
 - `'nashville'` — `4maj7`
 - `'fixedDo'` — `Domaj7`
 - `'movableDo'` — `Famaj7` (relative to key)
+
+---
+
+## 5b. Repeats and Endings
+
+```typescript
+RepeatSign {
+  type: 'start' | 'end'         // |: on the left bar line, :| on the right one
+  measureIndex: number          // 0-based
+  times?: number                // How often the section is played in all ('end' only); omitted === 2
+}
+
+Ending {
+  numbers: number[]             // The passes that play it: [1], or [1, 2] for one bracket over two
+  startMeasureIndex: number     // 0-based
+  endMeasureIndex: number       // 0-based, inclusive
+}
+```
+
+Both live on the score, beside the chord track: a repeat belongs to the music, not to one staff.
+They are anchored by measure index, and the commands that add, remove or re-bar measures keep them
+on their music. An end repeat without a start goes back to the measure after the previous end
+repeat, or to the first measure. Repeats do not nest. See
+[ADR 022](./adr/022-repeats-and-endings.md).
+
+`getPlaybackOrder(score)` (`src/services/repeats/PlaybackOrder.ts`) writes a score out as the
+measures that are played, one after the other, each with its pass. It leaves no measure out: endings
+that would (a "2." with no "1." before it) are played as if they had no brackets.
+
+A bar that a repeat sign or an ending cuts in two is two measures, each with `isPickup: true`: that
+flag marks a measure that is *meant* to be shorter than the meter, wherever it stands. It is played
+and exported at the length of its music. An under-full measure without the flag is unfinished, and
+its remainder counts as rests.
 
 ---
 
