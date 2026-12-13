@@ -1,4 +1,5 @@
-import { NOTE_TYPES, KEY_SIGNATURES } from '@/constants';
+import { NOTE_TYPES, KEY_SIGNATURES, REPEAT_TIMES } from '@/constants';
+import { findEndingAt, findRepeatSign } from '@/services/repeats/RepeatStructure';
 import { exportBarEvents, metadataForExport } from './exportNormalize';
 import { canWriteAbcChord, chordExportPlan } from './chordPlacement';
 import {
@@ -90,6 +91,41 @@ const pickupMeterFor = (events: ScoreEvent[]): string | null => {
   const { quants, partialTuplet } = sumQuants(events);
   if (partialTuplet) return null;
   return meterForQuants(quants);
+};
+
+/** Measures written on one line of the tune body. */
+const MEASURES_PER_LINE = 4;
+
+/** The colons of a repeat sign: one for a section played twice, one more for every time after. */
+const repeatColons = (times: number = REPEAT_TIMES.DEFAULT): string => ':'.repeat(times - 1);
+
+/**
+ * The `|:` in front of a measure, or nothing. It has as many colons as the `:|` that closes its
+ * section (`|:: … ::|`), which is the next sign after it unless that opens another section.
+ */
+const startRepeatSign = (score: Score, measureIndex: number): string => {
+  if (!findRepeatSign(score, 'start', measureIndex)) return '';
+  const [next] = [...(score.repeatSigns ?? [])]
+    .filter((sign) => sign.measureIndex + (sign.type === 'end' ? 1 : 0) > measureIndex)
+    .sort((a, b) => a.measureIndex - b.measureIndex || (a.type === 'start' ? -1 : 1));
+  return `|${repeatColons(next?.times)}`;
+};
+
+/**
+ * The bar line after a measure, with the `|:` of the next one if that is on the same line. An
+ * ending that the music runs out of is closed with `||`: ABC has no other way to say where it ends.
+ */
+const barLineAfter = (score: Score, measureIndex: number, isLastMeasure: boolean): string => {
+  const endSign = findRepeatSign(score, 'end', measureIndex);
+  const endsLine = isLastMeasure || (measureIndex + 1) % MEASURES_PER_LINE === 0;
+  const startSign = endsLine ? '' : startRepeatSign(score, measureIndex + 1);
+  if (endSign) {
+    const bar = `${repeatColons(endSign.times)}|${startSign.slice(1)}`;
+    return bar === ':|:' ? '::' : bar; // the usual spelling, which every reader knows
+  }
+  if (startSign) return startSign;
+  if (isLastMeasure) return '|]';
+  return findEndingAt(score, measureIndex)?.endMeasureIndex === measureIndex ? '||' : '|';
 };
 
 // ABC notation pitch mapping - Algorithmic
@@ -199,6 +235,12 @@ export const generateABC = (score: Score, bpm: number): string => {
       // Measure-local accidental ledger: accidentals persist to the barline and
       // are cancelled with '='; reset for every new measure.
       const accidentalState = new MeasureAccidentalState();
+
+      const startSign =
+        measureIndex % MEASURES_PER_LINE === 0 ? startRepeatSign(score, measureIndex) : '';
+      if (startSign) abc += `${startSign} `;
+      const ending = findEndingAt(score, measureIndex);
+      if (ending?.startMeasureIndex === measureIndex) abc += `[${ending.numbers.join(',')} `;
 
       if (pickupMeter) {
         abc += `[M:${pickupMeter}]`;
@@ -314,10 +356,11 @@ export const generateABC = (score: Score, bpm: number): string => {
         // Advance local quant position for next event
         localQuant += getNoteDuration(event.duration, event.dotted, event.tuplet);
       });
-      // Barline. The final measure of the voice gets a final barline '|]'.
+      // Barline. The final measure of the voice gets a final barline '|]', or its repeat sign.
       const isLastMeasure = measureIndex === staff.measures.length - 1;
-      abc += isLastMeasure ? '|]' : '| ';
-      if ((measureIndex + 1) % 4 === 0) abc += '\n';
+      abc += barLineAfter(score, measureIndex, isLastMeasure);
+      if (!isLastMeasure) abc += ' ';
+      if ((measureIndex + 1) % MEASURES_PER_LINE === 0) abc += '\n';
     });
     // End the voice block on exactly one newline. A blank line ends the tune in ABC, so a voice
     // whose bar count is a multiple of four used to cut every later voice off for other readers.

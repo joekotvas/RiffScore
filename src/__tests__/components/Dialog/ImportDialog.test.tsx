@@ -15,7 +15,7 @@ import { createDefaultScore } from '@/types';
 import { generateMusicXML } from '@/exporters/musicXmlExporter';
 import { mxl as mxlBytes } from '../../helpers/zip';
 
-const TUNE = 'X:1\nT:Pasted Tune\nM:4/4\nL:1/8\nK:G\n|: G2 GAB | d2 dBA | G2 GAB | A2 A2 :|';
+const TUNE = 'X:1\nT:Pasted Tune\nM:4/4\nL:1/8\nK:G\n|: G2 GAB | d2 dBA | G2 GAB | (A2 A2) :|';
 const MUSICXML = generateMusicXML({ ...createDefaultScore(), title: 'XML Score' });
 
 /** Reads the live score so the test can see what the dialog loaded. */
@@ -72,7 +72,7 @@ describe('ImportDialog', () => {
     );
     expect(await screen.findByTestId('import-warnings')).toHaveTextContent('1 thing to know:');
     expect(await screen.findByTestId('import-warnings')).toHaveTextContent(
-      /Repeat signs are not supported/
+      /Slurs are not supported/
     );
 
     await user.click(screen.getByRole('button', { name: 'Import' }));

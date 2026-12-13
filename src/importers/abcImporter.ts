@@ -11,14 +11,15 @@
  *    K: (key with modes, clef= and octave=), V: (voice declarations with clef= / octave=).
  *  - Body: notes with accidentals (^ ^^ _ __ =) and octave marks (, '), note lengths
  *    (2, 3/2, /, //, /4, …), broken rhythm (> <), rests (z, x, multi-bar Z), chords ([CEG]),
- *    ties (-), tuplets ((3, (p:q, (p:q:r), every bar-line form, inline fields ([K:] [M:]
- *    [L:] [V:] [Q:]), chord symbols ("Am7"), voice switches (V:), comments (%), line
- *    continuation (\), ABC-style measure-local accidental persistence.
+ *    ties (-), tuplets ((3, (p:q, (p:q:r), every bar-line form, repeats (|: :| :: and |:: ::|
+ *    for three times) and endings (|1 :|2 [1,2 [1-3), inline fields ([K:] [M:] [L:] [V:]
+ *    [Q:]), chord symbols ("Am7"), voice switches (V:), comments (%), line continuation (\),
+ *    ABC-style measure-local accidental persistence.
  *  - A bar shorter than the meter (a pickup, a bar cut in two by a repeat sign) stays short.
  *
- * Not representable in the score model, imported with a warning: repeats and endings (the music
- * is taken once, as written), slurs, grace notes, decorations, lyrics, text annotations, voice
- * overlays (&), mid-tune key/meter/tempo changes, octave-transposing clefs.
+ * Not representable in the score model, imported with a warning: slurs, grace notes, decorations,
+ * lyrics, text annotations, voice overlays (&), mid-tune key/meter/tempo changes,
+ * octave-transposing clefs.
  *
  * Every problem is reported through `warnings`; the parser fails outright only when the input
  * contains no music at all. It never throws on malformed input.
@@ -29,7 +30,7 @@
  */
 
 import { Key } from 'tonal';
-import { KEY_SIGNATURES, getMeasureCapacity } from '@/constants';
+import { KEY_SIGNATURES, REPEAT_TIMES, getMeasureCapacity } from '@/constants';
 import type { ChordSymbol, ClefType, Measure, Note, Score, ScoreEvent, Staff } from '@/types';
 import { chordId, eventId, measureId, noteId, staffId, tupletId } from '@/utils/id';
 import { getNoteDuration } from '@/utils/core';
@@ -38,6 +39,7 @@ import { clampBpm } from '@/utils/validation';
 import { parseChord } from '@/services/ChordService';
 import { quantizeChordAnchor } from '@/services/chord/ChordQuants';
 import { createMetadata } from '@/services/MetadataService';
+import { parseEndingNumbers, withRepeatStructure } from '@/services/repeats/RepeatStructure';
 import {
   ALT_SUFFIX,
   ONE,
@@ -53,6 +55,7 @@ import {
   reportValidationWarnings,
   type Frac,
 } from './importUtils';
+import { ENDINGS_WARNING, mergeRepeatTracks, RepeatTrack } from './repeatTrack';
 
 // ============================================================================
 // Public types
@@ -349,6 +352,7 @@ type Token =
   | { t: 'rest'; len: Frac; line: number }
   | { t: 'multiRest'; count: number; line: number }
   | { t: 'bar'; text: string; line: number }
+  | { t: 'ending'; text: string; line: number }
   | { t: 'tuplet'; p: number; q: number | null; r: number | null; line: number }
   | { t: 'broken'; dir: '>' | '<'; count: number; line: number }
   | { t: 'chordSymbol'; symbol: string; line: number }
@@ -364,7 +368,8 @@ const SHORTHAND_DECORATIONS = new Set(['.', '~', 'H', 'L', 'M', 'O', 'P', 'S', '
 
 const NOTE_RE = /([_^=]+)?([A-Ga-g])([,']*)/y;
 const LENGTH_RE = /(\d+)?(\/+)?(\d+)?/y;
-const BAR_RE = /(?:\[\|\]|\[\||\|\]|::|:\||\|:|\|)+/y;
+/** Every bar line, and a lone `:`, which is none. */
+const BAR_RE = /(?:\[\|\]|\[\||\|\]|\||:)+/y;
 const ENDING_RE = /\d+(?:[,-]\d+)*/y;
 const TUPLET_RE = /\((\d+)(?::(\d*))?(?::(\d*))?/y;
 const INLINE_FIELD_RE = /\[([A-Za-z]):([^\]]*)\]/y;
@@ -536,13 +541,10 @@ const tokenizeMusicLine = (s: string, line: number, warnings: Warnings): Token[]
         continue;
       }
       ENDING_RE.lastIndex = pos + 1;
-      if (ENDING_RE.exec(s)) {
+      const ending = ENDING_RE.exec(s);
+      if (ending) {
         pos = ENDING_RE.lastIndex;
-        warnings.add(
-          'endings',
-          'Repeat endings (|1, |2 …) are not supported; every bar was imported in sequence',
-          line
-        );
+        tokens.push({ t: 'ending', text: ending[0], line });
         continue;
       }
       readChord();
@@ -551,18 +553,15 @@ const tokenizeMusicLine = (s: string, line: number, warnings: Warnings): Token[]
 
     BAR_RE.lastIndex = pos;
     const bar = BAR_RE.exec(s);
-    if (bar) {
+    if (bar && bar[0] !== ':') {
       pos = BAR_RE.lastIndex;
       tokens.push({ t: 'bar', text: bar[0], line });
       lastNote = null;
       ENDING_RE.lastIndex = pos;
-      if (ENDING_RE.exec(s)) {
+      const ending = ENDING_RE.exec(s);
+      if (ending) {
         pos = ENDING_RE.lastIndex;
-        warnings.add(
-          'endings',
-          'Repeat endings (|1, |2 …) are not supported; every bar was imported in sequence',
-          line
-        );
+        tokens.push({ t: 'ending', text: ending[0], line });
       }
       continue;
     }
@@ -719,6 +718,16 @@ const defaultTupletQ = (p: number, timeSignature: string): number => {
   }
 };
 
+/**
+ * The colons of a bar line that belong to the music on its left (`:|`) and on its right (`|:`):
+ * `::|:` has two and one. Colons alone (`::`) are shared out.
+ */
+const countRepeatColons = (bar: string): { left: number; right: number } => {
+  const [, left, sign, right] = /^(:*)([^:]*)(:*)/.exec(bar)!;
+  if (!sign) return { left: Math.floor(left.length / 2), right: Math.floor(left.length / 2) };
+  return { left: left.length, right: right.length };
+};
+
 // ============================================================================
 // Tune builder — tokens → Score
 // ============================================================================
@@ -759,6 +768,9 @@ interface VoiceState {
   /** Whether a chord symbol was anchored inside the bar being filled. */
   barHasChord: boolean;
   skipUntilBar: boolean;
+  repeats: RepeatTrack;
+  /** How often the section that is open is played, as far as its `|:` says so (`|::` is three). */
+  sectionTimes: number;
 }
 
 class TuneBuilder {
@@ -890,8 +902,14 @@ class TuneBuilder {
         this.multiRest(voice, tok.count);
         break;
       case 'bar':
-        this.bar(voice, tok.text, tok.line);
+        this.bar(voice, tok.text);
         break;
+      case 'ending': {
+        const numbers = parseEndingNumbers(tok.text);
+        if (!numbers) this.warnings.add('endings', ENDINGS_WARNING, tok.line);
+        voice.repeats.openEnding(voice.measures.length, numbers);
+        break;
+      }
       case 'tuplet':
         this.tuplet(voice, tok);
         break;
@@ -1017,6 +1035,8 @@ class TuneBuilder {
       pendingChords: [],
       barHasChord: false,
       skipUntilBar: false,
+      repeats: new RepeatTrack(),
+      sectionTimes: REPEAT_TIMES.DEFAULT,
     };
     this.voices.push(voice);
     return voice;
@@ -1234,16 +1254,23 @@ class TuneBuilder {
 
   // --- Bars -------------------------------------------------------------------
 
-  private bar(voice: VoiceState, text: string, line: number): void {
+  private bar(voice: VoiceState, text: string): void {
     voice.skipUntilBar = false;
     this.finishTuplet(voice, true);
     this.closeMeasure(voice);
-    if (text.includes(':')) {
-      this.warnings.add(
-        'repeats',
-        'Repeat signs are not supported; the music was imported once, as written',
-        line
-      );
+
+    const { repeats } = voice;
+    const barLine = voice.measures.length;
+    // `||`, `|]`, `[|` and every repeat sign end an ending; `[|]` is a bar line nobody sees.
+    if (text !== '[|]' && /:|\|\||\|\]|\[\|/.test(text)) repeats.closeEnding(barLine);
+    const { left, right } = countRepeatColons(text);
+    if (left > 0) {
+      repeats.endRepeat(barLine, Math.max(left + 1, voice.sectionTimes));
+      voice.sectionTimes = REPEAT_TIMES.DEFAULT;
+    }
+    if (right > 0) {
+      repeats.startRepeat(barLine);
+      voice.sectionTimes = right + 1;
     }
   }
 
@@ -1317,7 +1344,7 @@ class TuneBuilder {
       keySignature,
       measures: v.measures,
     }));
-    padStavesToParity(
+    const barCount = padStavesToParity(
       staves,
       voices.map((v) => `Voice ${v.id}`),
       this.warnings,
@@ -1328,20 +1355,27 @@ class TuneBuilder {
     dropDanglingTies(staves, this.warnings);
 
     const title = this.title || 'Untitled';
-    const score: Score = {
-      title,
-      timeSignature,
-      keySignature,
-      bpm: this.bpm ?? 120,
-      staves,
-      chordTrack: this.chords.sort((a, b) => a.measure - b.measure || a.quant - b.quant),
-      metadata: createMetadata({
+    const score = withRepeatStructure(
+      {
         title,
-        composer: this.composer ?? undefined,
-        lyricist: this.lyricist ?? undefined,
-        copyright: this.copyright ?? undefined,
-      }),
-    };
+        timeSignature,
+        keySignature,
+        bpm: this.bpm ?? 120,
+        staves,
+        chordTrack: this.chords.sort((a, b) => a.measure - b.measure || a.quant - b.quant),
+        metadata: createMetadata({
+          title,
+          composer: this.composer ?? undefined,
+          lyricist: this.lyricist ?? undefined,
+          copyright: this.copyright ?? undefined,
+        }),
+      },
+      mergeRepeatTracks(
+        voices.map((v) => v.repeats),
+        barCount,
+        this.warnings
+      )
+    );
 
     reportValidationWarnings(score, this.warnings);
 

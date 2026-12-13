@@ -81,7 +81,7 @@ describe('ScoreAPI import()', () => {
     const { api, last } = setup('import-warn');
 
     act(() => {
-      api.import('abc', 'X:1\nK:G\n|: (3ABc d2 (A B) :|');
+      api.import('abc', 'X:1\nK:G\n|: (3ABc {g}d2 (A B) :|');
     });
 
     expect(api.getScore().staves[0].measures).toHaveLength(1);
@@ -93,10 +93,7 @@ describe('ScoreAPI import()', () => {
     });
     expect(last().details?.warnings).toHaveLength(2);
     expect(last().details?.warnings).toEqual(
-      expect.arrayContaining([
-        expect.stringMatching(/Repeat signs/),
-        expect.stringMatching(/Slurs/),
-      ])
+      expect.arrayContaining([expect.stringMatching(/Grace notes/), expect.stringMatching(/Slurs/)])
     );
   });
 

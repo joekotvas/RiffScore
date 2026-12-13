@@ -98,6 +98,14 @@ single bar has no short bars.
 (`Bar 3 holds more than a full bar (72/64 quants)`, the first eight individually and the rest as a
 count) so they can be fixed in the editor.
 
+**Repeats and endings.** `|:`, `:|` and `::` (also written `:|:` or `:||:`) become repeat signs
+(`repeatSigns`). Each colon more is one time more: `|:: … ::|` is played three times, and the sign
+that says the most counts when the two differ (99 times at most). `|1`, `:|2`, `[1`, `[1,2` and
+`[1-3` open an ending (`endings`), which lasts until the next ending, `||`, `|]`, `[|` or a repeat
+sign, or to the end of the tune. Voices that write the same signs count once. An ending without a
+number a repeat can have or without a bar, or one that overlaps another, is left out (warning), as
+is a sign with no bar to repeat.
+
 **Mid-tune changes.** The score has one key, meter and tempo. A `K:` inside the tune keeps the
 score key but resolves later accidentals in the new key, so every sounding pitch is right and
 the difference shows as accidentals (warning). `M:` and `Q:` changes inside the tune are ignored
@@ -112,7 +120,6 @@ category with the first line number and an occurrence count:
 
 | Construct | Behaviour |
 | :--- | :--- |
-| Repeats `\|: :\| ::` and endings `\|1 \|2 [1` | The music is imported once, in sequence (repeats are not expanded — the model has no repeats yet, #28). |
 | Slurs `( )` | Ignored. |
 | Grace notes `{…}` | Ignored. |
 | Decorations `!trill! +fermata+ . ~ H L M O P S T u v` | Ignored. |
@@ -159,18 +166,23 @@ if (result.ok) api.loadScore(result.score);
 Everything `export('abc')` writes imports back to an equivalent score: exporting the imported score
 reproduces the original ABC byte for byte. This is pinned by tests over every bundled melody and a
 set of synthetic scores (accidentals in every key, ties, tuplets, chord symbols on fractional
-anchors, pickups, short bars, grand staves, every clef), and the importer is cross-checked against
-**abcjs** as an independent reference for the sounding pitches and onsets of hand-written tunes.
+anchors, pickups, short bars, repeats and endings, grand staves, every clef), and the importer is
+cross-checked against **abcjs** as an independent reference for the sounding pitches and onsets of
+hand-written tunes, and for where their repeat signs and endings stand.
 
-Two things are intentionally lossy: a written whole-note rest that fills a bar by itself comes back
-as an empty bar (both export as `z4`, both engrave as a whole-bar rest), and a `hide` accidental
-policy has no ABC form (the pitch is exported, the policy is not).
+A section played three times is written `|:: … ::|`, as ABC 2.1 has it; some readers, abcjs among
+them, know only the plain signs. An ending that the music runs out of is closed with `||`.
+
+Three things are lossy: a written whole-note rest that fills a bar by itself comes back as an empty
+bar (both export as `z4`, both engrave as a whole-bar rest), a `hide` accidental policy has no ABC
+form (the pitch is exported, the policy is not), and an ending that has a repeat sign between two of
+its bars comes back shorter, since in ABC the sign ends it.
 
 ---
 
 ## 8. Not yet
 
 - MusicXML import (#11).
-- Repeat expansion, endings, D.C./D.S. (#28), lyrics (#30), slurs (#19), dynamics (#20) — the
-  score model does not represent them yet, so the importer cannot either.
+- D.C./D.S. (#28), lyrics (#30), slurs (#19), dynamics (#20) — the score model does not represent
+  them yet, so the importer cannot either.
 - Several tunes from one file (only the first is imported).
