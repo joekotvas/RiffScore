@@ -449,7 +449,7 @@ The `renderControls` prop receives the current score, `canUndo`, `canRedo`, `und
 )} />
 ```
 
-`playbackCursor` accepts `{ measureIndex, quant, duration, isPlaying }` for an externally driven visual cursor. `duration` is seconds until the next onset. Omit the prop to use the editor cursor; pass `null` to hide it. This only changes cursor presentation, not selection or audio transport. Playback still uses one shared audio engine; independently simultaneous transports are not supported.
+`playbackCursor` accepts `{ measureIndex, quant, duration, isPlaying, pass }` for an externally driven visual cursor. `duration` is seconds until the next onset. The optional `pass` tells the same position apart when a repeat comes back to it. Omit the prop to use the editor cursor; pass `null` to hide it. This only changes cursor presentation, not selection or audio transport. Playback still uses one shared audio engine; independently simultaneous transports are not supported.
 
 ### Unmetered notation and chord recognition
 

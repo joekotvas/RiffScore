@@ -213,6 +213,15 @@ describe('useCursorLayout', () => {
       expect(result.current.x).toBe(60);
     });
 
+    it('should sweep to the next event while playing, and still say where the event starts', () => {
+      const layout = createGrandStaffLayout();
+      const { result } = renderHook(() =>
+        useCursorLayout(layout, { measureIndex: 0, quant: 0, duration: 0.1 }, true)
+      );
+
+      expect(result.current).toMatchObject({ startX: 0, x: 60 });
+    });
+
     it('should calculate cursor width based on next event', () => {
       const layout = createGrandStaffLayout();
       const { result } = renderHook(() =>

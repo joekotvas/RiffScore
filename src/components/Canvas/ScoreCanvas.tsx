@@ -42,7 +42,7 @@ import { HitZone } from '@/engines/layout/types';
 import { useScoreContext } from '@/context/ScoreContext';
 import { ThemeOverride, themeCSSVariables } from '@/context/ThemeContext';
 import { useScoreInteraction } from '@/hooks/interaction';
-import { useAutoScroll, useCursorLayout, usePageLayout } from '@/hooks/layout';
+import { useAutoScroll, useCursorJump, useCursorLayout, usePageLayout } from '@/hooks/layout';
 import { useScoreLayout } from '@/hooks/layout';
 import { useDragToSelect } from '@/hooks/interaction';
 import GrandStaffBracket from '../Assets/GrandStaffBracket';
@@ -96,7 +96,12 @@ interface ScoreCanvasProps {
    * (1 = 100%). Rendering ignores it; pointer-to-score mapping must divide by it.
    */
   zoom?: number;
-  playbackPosition?: { measureIndex: number | null; quant: number | null; duration: number };
+  playbackPosition?: {
+    measureIndex: number | null;
+    quant: number | null;
+    duration: number;
+    pass?: number;
+  };
   onKeySigClick?: () => void;
   onTimeSigClick?: () => void;
   onClefClick?: () => void;
@@ -732,28 +737,30 @@ const ScoreCanvas: React.FC<ScoreCanvasProps> = ({
     duration: playbackPosition.duration,
   };
 
-  const { measure: cursorMeasure, x: cursorLocalX } = useCursorLayout(
-    layout,
-    effectivePlaybackPos,
-    isPlaying
-  );
+  const {
+    measure: cursorMeasure,
+    x: cursorLocalX,
+    startX: cursorLocalStartX,
+  } = useCursorLayout(layout, effectivePlaybackPos, isPlaying);
 
-  // Calculate absolute cursor X by combining measureOrigin + localX
-  const unifiedCursorX =
-    cursorMeasure !== null && cursorLocalX !== null
-      ? (layout.getX.measureOrigin({ measure: cursorMeasure }) ?? 0) + cursorLocalX
-      : null;
+  /** Absolute X of a position in the cursor's measure: on its page, or measureOrigin + localX. */
+  const getCursorX = (localX: number | null): number | null => {
+    if (cursorMeasure === null || localX === null) return null;
+    if (!isPageView) {
+      return (layout.getX.measureOrigin({ measure: cursorMeasure }) ?? 0) + localX;
+    }
+    const located = pageSystemByMeasure.get(cursorMeasure);
+    return located ? getPageXFromLocalX(cursorMeasure, localX, located.system) : null;
+  };
 
-  const pageCursorX =
-    isPageView && cursorMeasure !== null && cursorLocalX !== null
-      ? (() => {
-          const located = pageSystemByMeasure.get(cursorMeasure);
-          if (!located) return null;
-          return getPageXFromLocalX(cursorMeasure, cursorLocalX, located.system);
-        })()
-      : null;
-
-  const playbackCursorX = isPageView ? pageCursorX : unifiedCursorX;
+  const playbackCursorX = getCursorX(cursorLocalX);
+  useCursorJump({
+    cursorRef,
+    step: [playbackPosition.measureIndex, playbackPosition.quant, playbackPosition.pass].join(':'),
+    startX: getCursorX(cursorLocalStartX),
+    x: playbackCursorX,
+    isPlaying,
+  });
 
   // Drag to select hook
   const {
@@ -1461,6 +1468,7 @@ const ScoreCanvas: React.FC<ScoreCanvasProps> = ({
                 {/* Playback cursor - only on page containing current position */}
                 {cursorPageIndex === page.index && playbackCursorX !== null && (
                   <g
+                    ref={cursorRef}
                     className="riff-PlaybackCursor"
                     data-testid="playback-cursor"
                     style={{
@@ -1822,13 +1830,13 @@ const ScoreCanvas: React.FC<ScoreCanvasProps> = ({
             />
 
             {/* Playback cursor */}
-            {unifiedCursorX !== null && (
+            {playbackCursorX !== null && (
               <g
                 ref={cursorRef}
                 className="riff-PlaybackCursor"
                 data-testid="playback-cursor"
                 style={{
-                  transform: `translateX(${unifiedCursorX}px)`,
+                  transform: `translateX(${playbackCursorX}px)`,
                   transition: `transform ${playbackPosition.duration || 0.1}s linear`,
                   pointerEvents: 'none',
                   opacity:

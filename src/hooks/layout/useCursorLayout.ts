@@ -36,6 +36,8 @@ interface CursorLayout {
   measure: number | null;
   /** X position within the measure (measure-relative), or null */
   x: number | null;
+  /** Where the current event starts, also while `x` is already the end of it (playing), or null */
+  startX: number | null;
   /** Width of the cursor in pixels */
   width: number;
   /** Whether the score has multiple staves (grand staff) */
@@ -63,12 +65,12 @@ export const useCursorLayout = (
   const cursor = useMemo(() => {
     // No layout - no cursor
     if (layout.staves.length === 0) {
-      return { measure: null, x: null, width: 0 };
+      return { measure: null, x: null, startX: null, width: 0 };
     }
 
     const { measureIndex, quant } = playbackPosition;
     if (measureIndex === null || quant === null) {
-      return { measure: null, x: null, width: 0 };
+      return { measure: null, x: null, startX: null, width: 0 };
     }
 
     // Aggregate events from ALL staves to build unified system grid
@@ -78,7 +80,7 @@ export const useCursorLayout = (
       .filter(Boolean);
 
     if (relevantMeasures.length === 0) {
-      return { measure: null, x: null, width: 0 };
+      return { measure: null, x: null, startX: null, width: 0 };
     }
 
     // Use first measure for base width (all measures at same quant are aligned)
@@ -115,6 +117,7 @@ export const useCursorLayout = (
     return {
       measure: measureIndex,
       x: quantPosition.x, // measure-relative X
+      startX: quantPosition.startX,
       width: quantPosition.width,
     };
   }, [layout.staves, playbackPosition, isPlaying]);
@@ -122,6 +125,7 @@ export const useCursorLayout = (
   return {
     measure: cursor.measure,
     x: cursor.x,
+    startX: cursor.startX,
     width: cursor.width,
     isGrandStaff,
     numStaves,
@@ -132,6 +136,7 @@ export const useCursorLayout = (
 
 interface QuantPosition {
   x: number;
+  startX: number;
   width: number;
 }
 
@@ -164,6 +169,7 @@ const getQuantPositionFromMap = (
 
     return {
       x: isPlaying ? nextX : startX,
+      startX,
       width,
     };
   }
@@ -182,6 +188,7 @@ const getQuantPositionFromMap = (
 
       return {
         x: isPlaying ? nextX : startX,
+        startX,
         width,
       };
     }
@@ -191,9 +198,9 @@ const getQuantPositionFromMap = (
   if (sortedQuants.length > 0) {
     const lastQuant = sortedQuants[sortedQuants.length - 1];
     const lastX = quantToX[lastQuant] ?? 0;
-    return { x: lastX, width: Math.max(measureWidth - lastX, 20) };
+    return { x: lastX, startX: lastX, width: Math.max(measureWidth - lastX, 20) };
   }
 
   // 4. Empty Measure
-  return { x: 0, width: 20 };
+  return { x: 0, startX: 0, width: 20 };
 };

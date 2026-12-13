@@ -32,4 +32,6 @@ export interface PlaybackCursorState {
   quant: number;
   duration: number;
   isPlaying: boolean;
+  /** Which time through a repeated section, so that the cursor sees a position come again. */
+  pass?: number;
 }
