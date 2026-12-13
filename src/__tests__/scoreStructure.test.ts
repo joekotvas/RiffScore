@@ -98,6 +98,42 @@ describe('findScoreStructureProblem', () => {
       { ...sound(), chordTrack: [{ measure: -1, quant: 0, symbol: 'C' }] },
       'chordTrack[0].measure must be a whole number, zero or more',
     ],
+    [{ ...sound(), repeatSigns: {} }, 'repeatSigns must be an array'],
+    [{ ...sound(), repeatSigns: [null] }, 'repeatSigns[0] must be an object'],
+    [
+      { ...sound(), repeatSigns: [{ type: 'segno', measureIndex: 0 }] },
+      'repeatSigns[0].type must be "start" or "end"',
+    ],
+    [
+      { ...sound(), repeatSigns: [{ type: 'end', measureIndex: -1 }] },
+      'repeatSigns[0].measureIndex must be a whole number, zero or more',
+    ],
+    [
+      { ...sound(), repeatSigns: [{ type: 'start', measureIndex: 0, times: 3 }] },
+      'repeatSigns[0].times belongs on the "end" sign',
+    ],
+    [
+      { ...sound(), repeatSigns: [{ type: 'end', measureIndex: 0, times: 1e9 }] },
+      'repeatSigns[0].times must be a whole number from 2 to 99',
+    ],
+    [{ ...sound(), endings: 'first' }, 'endings must be an array'],
+    [{ ...sound(), endings: [1] }, 'endings[0] must be an object'],
+    [
+      { ...sound(), endings: [{ numbers: [], startMeasureIndex: 0, endMeasureIndex: 0 }] },
+      'endings[0].numbers must be whole numbers from 1 to 99',
+    ],
+    [
+      { ...sound(), endings: [{ numbers: Array(1), startMeasureIndex: 0, endMeasureIndex: 0 }] },
+      'endings[0].numbers must be whole numbers from 1 to 99',
+    ],
+    [
+      { ...sound(), endings: [{ numbers: [1], startMeasureIndex: 0 }] },
+      'endings[0] must start and end at a measure index, zero or more',
+    ],
+    [
+      { ...sound(), endings: [{ numbers: [1], startMeasureIndex: 2, endMeasureIndex: 1 }] },
+      'endings[0] ends before it starts',
+    ],
   ])('refuses %j', (score, reason) => {
     expect(findScoreStructureProblem(score)).toBe(reason);
   });

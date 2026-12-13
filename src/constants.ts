@@ -616,6 +616,15 @@ export const MEASURE_HIT_AREA_TOP_OFFSET = Math.ceil(OUTER_ZONE_LINES * LEDGER_L
  */
 export const MEASURE_HIT_AREA_HEIGHT = CONFIG.lineHeight * 12;
 
+/**
+ * How often a repeated section can be played. The maximum bounds what a document can ask for:
+ * playback writes every pass out, so `times="999999999"` in a file must not be taken literally.
+ */
+export const REPEAT_TIMES = {
+  DEFAULT: 2,
+  MAX: 99,
+};
+
 export const PIANO_RANGE = {
   min: 'A0', // MIDI 21
   max: 'C8', // MIDI 108

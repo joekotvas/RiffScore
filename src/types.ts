@@ -87,6 +87,11 @@ export interface ScoreEvent {
 export interface Measure {
   id: string;
   events: ScoreEvent[];
+  /**
+   * The measure is meant to be shorter than the meter: the pickup, or a part of a bar that a
+   * repeat sign or an ending cuts in two. It is played and exported at the length of its music.
+   * An under-full measure without this flag is unfinished, and its remainder counts as rests.
+   */
   isPickup?: boolean;
 }
 
@@ -125,6 +130,38 @@ export interface ChordSymbol {
 
   /** Canonical chord symbol (letter-name notation, e.g., 'Cmaj7', 'Am', 'G7') */
   symbol: string;
+}
+
+// ========== REPEATS ==========
+
+/**
+ * A repeat sign on a bar line. `start` (`|:`) stands on the left bar line of its measure, `end`
+ * (`:|`) on the right one. An `end` with no `start` before it goes back to the measure after the
+ * previous `end`, or to the first measure.
+ */
+export interface RepeatSign {
+  type: 'start' | 'end';
+
+  /** Measure index (0-based) */
+  measureIndex: number;
+
+  /** How many times the section is played in all (`end` only). Defaults to 2. */
+  times?: number;
+}
+
+/**
+ * An ending (volta) bracket over a run of measures. Endings do not overlap. Those that follow
+ * each other without a gap belong to the same repeat.
+ */
+export interface Ending {
+  /** The passes that play this ending, ascending: `[1]`, or `[1, 2]` for one bracket over two. */
+  numbers: number[];
+
+  /** First measure under the bracket (0-based) */
+  startMeasureIndex: number;
+
+  /** Last measure under the bracket (0-based, inclusive) */
+  endMeasureIndex: number;
 }
 
 /**
@@ -472,6 +509,12 @@ export interface Score {
 
   /** Chord symbols for harmonic annotation (sorted by quant ascending) */
   chordTrack?: ChordSymbol[];
+
+  /** Repeat signs, by measure; at most one `start` and one `end` on a measure */
+  repeatSigns?: RepeatSign[];
+
+  /** Ending (volta) brackets, by measure */
+  endings?: Ending[];
 
   /** Score metadata for display and export */
   metadata?: ScoreMetadata;

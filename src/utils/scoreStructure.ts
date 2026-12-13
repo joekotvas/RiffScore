@@ -20,7 +20,7 @@
  * @tested src/__tests__/scoreStructure.test.ts
  */
 import { LayoutConfig, Score, migrateScore } from '@/types';
-import { getMeasureCapacity } from '@/constants';
+import { getMeasureCapacity, REPEAT_TIMES } from '@/constants';
 import { DEFAULT_LAYOUT_CONFIG, MARGIN_PRESETS, PAGE_DIMENSIONS } from '@/config';
 import { findEventProblem, isBag, isCount } from './validation';
 
@@ -110,6 +110,50 @@ const findChordTrackProblem = (chordTrack: unknown, placed: boolean): string | n
   return null;
 };
 
+/** A whole number of passes a repeat can have, from `least` up. */
+const isPass = (value: unknown, least: number): boolean =>
+  isCount(value) && value >= least && value <= REPEAT_TIMES.MAX;
+
+const findRepeatSignsProblem = (repeatSigns: unknown): string | null => {
+  if (repeatSigns === undefined || repeatSigns === null) return null;
+  if (!Array.isArray(repeatSigns)) return 'repeatSigns must be an array';
+  for (let r = 0; r < repeatSigns.length; r++) {
+    const sign: unknown = repeatSigns[r];
+    const at = `repeatSigns[${r}]`;
+    if (!isBag(sign)) return `${at} must be an object`;
+    if (sign.type !== 'start' && sign.type !== 'end') return `${at}.type must be "start" or "end"`;
+    if (!isCount(sign.measureIndex)) {
+      return `${at}.measureIndex must be a whole number, zero or more`;
+    }
+    if (sign.times !== undefined && sign.type === 'start') {
+      return `${at}.times belongs on the "end" sign`;
+    }
+    if (sign.times !== undefined && !isPass(sign.times, 2)) {
+      return `${at}.times must be a whole number from 2 to ${REPEAT_TIMES.MAX}`;
+    }
+  }
+  return null;
+};
+
+const findEndingsProblem = (endings: unknown): string | null => {
+  if (endings === undefined || endings === null) return null;
+  if (!Array.isArray(endings)) return 'endings must be an array';
+  for (let e = 0; e < endings.length; e++) {
+    const ending: unknown = endings[e];
+    const at = `endings[${e}]`;
+    if (!isBag(ending)) return `${at} must be an object`;
+    const { numbers, startMeasureIndex, endMeasureIndex } = ending;
+    if (!Array.isArray(numbers) || !numbers.length || ![...numbers].every((n) => isPass(n, 1))) {
+      return `${at}.numbers must be whole numbers from 1 to ${REPEAT_TIMES.MAX}`;
+    }
+    if (!isCount(startMeasureIndex) || !isCount(endMeasureIndex)) {
+      return `${at} must start and end at a measure index, zero or more`;
+    }
+    if (endMeasureIndex < startMeasureIndex) return `${at} ends before it starts`;
+  }
+  return null;
+};
+
 /**
  * The first reason `score` is not a structurally sound score, with the path to it, or null.
  * Accepts anything: this is the function that decides whether the rest of the editor may
@@ -164,8 +208,12 @@ export const findScoreStructureProblem = (score: unknown): string | null => {
     }
   }
 
-  // Only an unstamped score goes through migration, which is what places an unplaced chord.
-  return findChordTrackProblem(score.chordTrack, typeof score.schemaVersion === 'number');
+  return (
+    // Only an unstamped score goes through migration, which is what places an unplaced chord.
+    findChordTrackProblem(score.chordTrack, typeof score.schemaVersion === 'number') ??
+    findRepeatSignsProblem(score.repeatSigns) ??
+    findEndingsProblem(score.endings)
+  );
 };
 
 /**
