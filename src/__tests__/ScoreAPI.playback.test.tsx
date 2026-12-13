@@ -6,6 +6,7 @@
  */
 
 import { render, act } from '@testing-library/react';
+import { end, scoreWithRepeats } from './fixtures/repeats';
 import { RiffScore } from '../RiffScore';
 import { ThemeProvider } from '@/context/ThemeContext';
 import type { MusicEditorAPI } from '../api.types';
@@ -421,6 +422,7 @@ it('starts at the requested rest position instead of skipping ahead to a melody 
       frequency: 261.63,
       type: 'note',
       measureIndex: 0,
+      pass: 1,
       eventIndex: 1,
       staffIndex: 0,
       quant: 32,
@@ -501,4 +503,32 @@ test('custom controls seek then play in the same tick uses the new position', as
     await controls.play();
   });
   expect(controls.playbackState).toMatchObject({ isPlaying: true, measureIndex: 1, quant: 16 });
+});
+
+test('play resumes on the pass of a repeat that was paused', async () => {
+  render(<RiffScore id="repeat-resume" config={{ score: { staff: 'treble', measureCount: 2 } }} />);
+  const api = getAPI('repeat-resume');
+  act(() => {
+    api.loadScore(scoreWithRepeats(2, [end(1)]));
+  });
+  await act(async () => {
+    await api.play();
+  });
+  act(() => jest.mocked(scheduleScorePlayback).mock.calls.at(-1)?.[5]?.(1, 0, 2, 2));
+  expect(api.getPlaybackState()).toMatchObject({ measureIndex: 1, pass: 2 });
+
+  act(() => {
+    api.pause();
+  });
+  await act(async () => {
+    await api.play();
+  });
+  // Three measures of 2 seconds (120 bpm) come before the second pass of measure 1.
+  expect(jest.mocked(scheduleScorePlayback).mock.calls.at(-1)?.[4]).toBe(6);
+
+  // A measure the caller names is its first pass.
+  await act(async () => {
+    await api.play(1);
+  });
+  expect(jest.mocked(scheduleScorePlayback).mock.calls.at(-1)?.[4]).toBe(2);
 });

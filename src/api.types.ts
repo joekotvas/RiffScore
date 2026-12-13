@@ -51,6 +51,8 @@ export interface PlaybackState {
   measureIndex: number | null;
   quant: number | null;
   duration: number;
+  /** Which time through a repeated section, from 1. Absent unless playback set the position. */
+  pass?: number;
 }
 
 /** Supported API event types */

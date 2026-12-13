@@ -500,7 +500,7 @@ Wrap views in `MusicGlyphProvider` with a stable `MusicGlyphAdapter` object (`id
 
 ### Headless musical queries
 
-Import from `riffscore/theory` for Node/worker use without React, CSS, DOM or audio initialization. The entry exports recognition, measure timing/offsets, `createTimeline`, duration/capacity queries, `parseChord`, `getChordVoicing`, and score types. Timing uses 64 quants per whole note. This is a query surface, not an arranging or document-mutation SDK.
+Import from `riffscore/theory` for Node/worker use without React, CSS, DOM or audio initialization. The entry exports recognition, measure timing/offsets, `createTimeline`, duration/capacity queries, `parseChord`, `getChordVoicing`, and score types. Timing uses 64 quants per whole note. `createTimeline` and `getPlaybackOffset` follow repeats and endings; `getMeasureTiming` describes the score as written. This is a query surface, not an arranging or document-mutation SDK.
 
 ### Printing in a host application
 

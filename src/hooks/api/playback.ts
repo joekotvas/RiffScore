@@ -37,7 +37,10 @@ export const createPlaybackMethods = (
   ctx: APIContext
 ): Pick<MusicEditorAPI, PlaybackMethodNames> & ThisType<MusicEditorAPI> => {
   const { setResult } = ctx;
-  let lastPlayPosition = { measureIndex: 0, quant: 0 };
+  let lastPlayPosition: { measureIndex: number; quant: number; pass?: number } = {
+    measureIndex: 0,
+    quant: 0,
+  };
   let isInitialized = false;
 
   /**
@@ -72,6 +75,7 @@ export const createPlaybackMethods = (
         measureIndex: position.measureIndex,
         quant: position.quant,
         duration: 'duration' in position ? Number(position.duration) : 0,
+        pass: position.pass,
       };
     },
     seek(measureIndex, quant = 0) {
@@ -93,16 +97,14 @@ export const createPlaybackMethods = (
       if (!validPosition('play', startMeasure, startQuant)) return this;
       try {
         if (ctx.playback) {
-          const measure =
-            startMeasure ??
-            (ctx.playback.getPosition?.() ?? ctx.playback.playbackPosition)?.measureIndex ??
-            0;
-          const quant =
-            startQuant ??
-            (startMeasure === undefined
-              ? ((ctx.playback.getPosition?.() ?? ctx.playback.playbackPosition)?.quant ?? 0)
-              : 0);
-          await ctx.playback.playScore(measure, quant);
+          const position = ctx.playback.getPosition?.() ?? ctx.playback.playbackPosition;
+          const measure = startMeasure ?? position?.measureIndex ?? 0;
+          const quant = startQuant ?? (startMeasure === undefined ? (position?.quant ?? 0) : 0);
+          await ctx.playback.playScore(
+            measure,
+            quant,
+            startMeasure === undefined ? position?.pass : undefined
+          );
           setResult({ ok: true, status: 'info', method: 'play', message: 'Playback started' });
           return this;
         }
@@ -111,9 +113,10 @@ export const createPlaybackMethods = (
         // Use provided start position, or resume from last, or start from beginning
         const measureIndex = startMeasure ?? lastPlayPosition.measureIndex;
         const quant = startQuant ?? (startMeasure === undefined ? lastPlayPosition.quant : 0);
+        const pass = startMeasure === undefined ? lastPlayPosition.pass : undefined;
 
         // Save for potential resume
-        lastPlayPosition = { measureIndex, quant };
+        lastPlayPosition = { measureIndex, quant, pass };
 
         const score = ctx.getScore();
         const bpm = score.bpm || 120;
@@ -121,7 +124,7 @@ export const createPlaybackMethods = (
         // Generate timeline
         const timeline = createTimeline(score, bpm);
 
-        const startTimeOffset = getPlaybackOffset(score, bpm, measureIndex, quant);
+        const startTimeOffset = getPlaybackOffset(score, bpm, measureIndex, quant, pass);
 
         // Schedule playback. Route through scheduleScorePlayback (melody + chord
         // accompaniment) so api.play() matches the UI's transport — the API was
@@ -140,8 +143,8 @@ export const createPlaybackMethods = (
           chordPlayback,
           startTimeOffset,
           // Position update callback - store for potential resume
-          (m, q) => {
-            lastPlayPosition = { measureIndex: m, quant: q };
+          (m, q, _duration, playedPass) => {
+            lastPlayPosition = { measureIndex: m, quant: q, pass: playedPass };
           },
           // Completion callback
           () => {

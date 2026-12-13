@@ -5,6 +5,7 @@ import {
 } from '@/engines/toneEngine';
 import { createTimeline } from '@/services/TimelineService';
 import { parseABC } from '@/importers/abcImporter';
+import { scoreWithRepeats } from './fixtures/repeats';
 
 const mockAttack = jest.fn();
 const mockRelease = jest.fn();
@@ -130,4 +131,11 @@ it('cancels a combined start while chord scheduling is pending', async () => {
   expect(mockTransportStart).not.toHaveBeenCalled();
   expect(mockPart).toHaveBeenCalledTimes(1);
   expect(mockDispose).toHaveBeenCalledTimes(1);
+});
+
+it('schedules a score whose repeats write out more events than a call takes arguments', async () => {
+  const event = createTimeline(scoreWithRepeats(1), 120)[0];
+  const events = Array.from({ length: 200_000 }, (_, time) => ({ ...event, time, duration: 1 }));
+  await scheduleTonePlayback(events, 120);
+  expect(mockOnce.mock.calls[0][1]).toBeCloseTo(200_000.1);
 });

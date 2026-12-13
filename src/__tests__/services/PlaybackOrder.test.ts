@@ -1,3 +1,4 @@
+import fc from 'fast-check';
 import { getPlaybackOrder } from '@/services/repeats/PlaybackOrder';
 import type { Ending, RepeatSign } from '@/types';
 import { end, ending, scoreWithRepeats, start } from '../fixtures/repeats';
@@ -61,6 +62,47 @@ describe('getPlaybackOrder', () => {
   test('brackets over music that never goes back leave nothing out', () => {
     expect(played(4, [], [ending([1], 1), ending([2], 2)])).toEqual([0, 1, 2, 3]);
     expect(played(3, [end(1)], [ending([2], 2)])).toEqual([0, 1, 0, 1, 2]);
+  });
+
+  test('endings that do not lead through every pass leave nothing out', () => {
+    expect(played(1, [end(0)], [ending([2], 0)])).toEqual([0, 0]);
+    expect(played(3, [end(1)], [ending([1], 1), ending([3], 2)])).toEqual([0, 1, 0, 1, 2]);
+    expect(played(3, [end(2)], [ending([1], 1), ending([2], 2)])).toEqual([0, 1, 2, 0, 1, 2]);
+    expect(played(3, [end(1)], [ending([1], 1, 2)])).toEqual([0, 1, 0, 1, 2]);
+  });
+
+  test('every measure is played, whatever the signs say', () => {
+    const count = 6;
+    const index = fc.nat({ max: count - 1 });
+    const sign = fc.oneof(
+      index.map((at) => start(at)),
+      fc.tuple(index, fc.integer({ min: 2, max: 3 })).map(([at, times]) => end(at, times))
+    );
+    const numbers = fc.subarray([1, 2, 3], { minLength: 1 });
+    // Lengths of the endings and of the gaps before them, so that no two overlap
+    const endings = fc
+      .array(fc.tuple(fc.nat({ max: 2 }), fc.integer({ min: 1, max: 3 }), numbers), {
+        maxLength: 4,
+      })
+      .map((parts) => {
+        let at = 0;
+        return parts.map(([gap, length, passes]) => {
+          const from = at + gap;
+          at = from + length;
+          return ending(passes, from, at - 1);
+        });
+      });
+
+    fc.assert(
+      fc.property(
+        fc.uniqueArray(sign, { selector: ({ type, measureIndex }) => `${type}${measureIndex}` }),
+        endings,
+        (signs, brackets) => {
+          expect(new Set(played(count, signs, brackets)).size).toBe(count);
+        }
+      ),
+      { numRuns: 2000 }
+    );
   });
 
   test('a start sign inside a section opens a new one', () => {

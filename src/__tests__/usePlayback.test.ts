@@ -7,6 +7,7 @@ import { renderHook, act } from '@testing-library/react';
 import { usePlayback } from '@/hooks/audio';
 import type { Score } from '@/types';
 import { parseABC } from '@/importers/abcImporter';
+import { end, scoreWithRepeats } from './fixtures/repeats';
 
 // Mock toneEngine
 const mockInitTone = jest.fn().mockResolvedValue(undefined);
@@ -116,6 +117,7 @@ describe('usePlayback', () => {
       expect(result.current.lastPlayStart).toEqual({
         measureIndex: 0,
         quant: 0,
+        pass: 1,
       });
     });
   });
@@ -175,12 +177,13 @@ describe('usePlayback', () => {
       const { result } = renderHook(() => usePlayback(score, 120));
 
       await act(async () => {
-        await result.current.playScore(1, 16);
+        await result.current.playScore(1, 16, 2);
       });
 
       expect(result.current.lastPlayStart).toEqual({
         measureIndex: 1,
         quant: 16,
+        pass: 2,
       });
     });
 
@@ -452,6 +455,35 @@ describe('usePlayback', () => {
 
       const startOffset = mockScheduleTonePlayback.mock.calls[0][4];
       expect(startOffset).toBe(0);
+    });
+  });
+
+  describe('repeats', () => {
+    it('resumes on the pass of the repeat it was paused on', async () => {
+      // One 4/4 measure at 60 bpm, played twice: the second pass starts after 4 seconds.
+      const { result } = renderHook(() => usePlayback(scoreWithRepeats(1, [end(0)]), 60));
+      await act(async () => {
+        await result.current.playScore();
+      });
+      const onPosition = mockScheduleTonePlayback.mock.calls[0][5];
+      act(() => onPosition(0, 32, 2, 2));
+      expect(result.current.playbackPosition).toMatchObject({ measureIndex: 0, pass: 2 });
+
+      act(() => result.current.pausePlayback());
+      await act(async () => {
+        await result.current.handlePlayToggle();
+      });
+
+      expect(mockScheduleTonePlayback.mock.calls[1][4]).toBe(6);
+    });
+
+    it('starts a chosen measure on its first pass', async () => {
+      const { result } = renderHook(() => usePlayback(scoreWithRepeats(2, [end(1)]), 60));
+      await act(async () => {
+        await result.current.playScore(1, 0);
+      });
+
+      expect(mockScheduleTonePlayback.mock.calls[0][4]).toBe(4);
     });
   });
 

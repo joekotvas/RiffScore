@@ -12,9 +12,9 @@ export const handlePlayback = (
   score: Score
 ) => {
   const { isPlaying, lastPlayStart } = playback;
-  const playScore = (measure: number, quant: number): void => {
+  const playScore = (...position: Parameters<UsePlaybackReturn['playScore']>): void => {
     // UI shortcuts have no promise consumer; controls/API still expose scheduling errors.
-    void Promise.resolve(playback.playScore(measure, quant)).catch(() => {});
+    void Promise.resolve(playback.playScore(...position)).catch(() => {});
   };
   const measures = getActiveStaff(score).measures;
 
@@ -37,7 +37,7 @@ export const handlePlayback = (
     if (e.shiftKey && (e.altKey || e.metaKey)) {
       playScore(0, 0);
     } else if (e.shiftKey) {
-      playScore(lastPlayStart.measureIndex, lastPlayStart.quant);
+      playScore(lastPlayStart.measureIndex, lastPlayStart.quant, lastPlayStart.pass);
     } else {
       if (isPlaying) {
         playback.pausePlayback();
@@ -45,7 +45,8 @@ export const handlePlayback = (
         // RESUME from NEXT event if paused (position exists)
         if (playback.playbackPosition && playback.playbackPosition.measureIndex !== null) {
           const resumeQuant = (playback.playbackPosition.quant ?? -1) + 1;
-          playScore(playback.playbackPosition.measureIndex, resumeQuant);
+          const { measureIndex, pass } = playback.playbackPosition;
+          playScore(measureIndex, resumeQuant, pass);
         }
         // START from selection if stopped
         else if (selection.measureIndex !== null && selection.eventId) {

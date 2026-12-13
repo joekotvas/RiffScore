@@ -69,11 +69,12 @@ export function useAPISubscriptions(
   const measureIndex = position?.measureIndex ?? null;
   const quant = position?.quant ?? null;
   const duration = position && 'duration' in position ? Number(position.duration) : 0;
+  const pass = position?.pass;
   const isPlaying = playback?.isPlaying ?? false;
   useEffect(() => {
-    const state = { isPlaying, measureIndex, quant, duration };
+    const state = { isPlaying, measureIndex, quant, duration, pass };
     listenersRef.current.playback.forEach((cb) => safeCall(cb, state));
-  }, [isPlaying, measureIndex, quant, duration]);
+  }, [isPlaying, measureIndex, quant, duration, pass]);
 
   // Notify SCORE listeners when React state updates
   const prevScoreRef = useRef(score);

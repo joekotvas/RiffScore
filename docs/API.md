@@ -259,11 +259,13 @@ Musical problems in a well-formed score are a different matter. An over-full bar
 | `pause` | `pause()` | ✅ | Pause (retains position). |
 | `stop` | `stop()` | ✅ | Stop and reset to beginning. |
 | `seek` | `seek(measureIndex, quant?)` | ✅ | Pause and position the transport; chain `play()` to resume. |
-| `getPlaybackState` | `getPlaybackState()` | ✅ | Synchronous `{ isPlaying, measureIndex, quant, duration }` snapshot. |
+| `getPlaybackState` | `getPlaybackState()` | ✅ | Synchronous `{ isPlaying, measureIndex, quant, duration, pass }` snapshot. |
 | `rewind` | `rewind(measureNum?)` | ✅ | Jump playback position. |
 | `setInstrument` | `setInstrument(instrumentId)` | ✅ | `'bright'`, `'mellow'`, `'organ'`, `'piano'`. |
 
 API playback, toolbar controls and `renderControls` use one per-view transport and instrument. `play()` resumes; `play(measure)` starts at quant zero in that measure. Indices are zero-based and quants use 64 per whole note. Negative/nonfinite positions fail softly with `INVALID_PLAYBACK_POSITION`. Call playback from a user gesture to unlock browser audio.
+
+Repeats and endings are played out. Positions name measures as they are written, and `pass` says which time through a repeated section is sounding, counted from 1. `play()` resumes on the pass that was paused; `play(measure)` and `seek(measure)` mean the first time the measure is played.
 
 `api.on('playback', listener)` emits `PlaybackState` updates; its returned function unsubscribes. Positions can be `null` when no cursor is active, and `duration` is seconds until the next onset. These are musical onset/transport updates, not a continuous audio-clock stream. A seek pauses and updates synchronous queries immediately; React subscriptions publish after rendering.
 

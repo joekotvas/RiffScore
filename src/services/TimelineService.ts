@@ -1,4 +1,4 @@
-import { getMeasureTiming } from './MeasureTiming';
+import { getPlaybackTiming } from './MeasureTiming';
 import { getNoteDuration } from '@/utils/core';
 import { findTieTarget } from '@/utils/ties';
 import { getFrequency } from './MusicService';
@@ -11,13 +11,15 @@ export interface TimelineEvent {
   frequency: number; // Frequency in Hz (legacy/backup)
   type: 'note'; // (Future: 'rest')
   measureIndex: number;
+  pass: number; // Which time through a repeated section, from 1
   eventIndex: number; // Keep for legacy reference or fallback
   staffIndex: number;
   quant: number; // Relative quant from start of measure
 }
 
 /**
- * Creates a flattened timeline of audio events from the score.
+ * Creates a flattened timeline of audio events from the score, in the order it is played: the
+ * music of a repeated section is there once for every pass.
  * Handles timing, ties, and frequency lookup.
  * Refactored to use "Flatten-then-Merge" strategy for cleaner tie resolution.
  *
@@ -33,8 +35,7 @@ export const createTimeline = (score: Score, bpm: number): TimelineEvent[] => {
   const staves = score.staves || [getActiveStaff(score)];
   if (staves.length === 0) return [];
 
-  const timing = getMeasureTiming(score, true);
-  const measureStartTimes = timing.starts.map((quant) => quant * secondsPerQuant);
+  const { measures: played } = getPlaybackTiming(score);
 
   // Sub-interface for internal processing
   interface RawNoteEvent {
@@ -42,7 +43,7 @@ export const createTimeline = (score: Score, bpm: number): TimelineEvent[] => {
     duration: number;
     pitch: string;
     tied: boolean;
-    measureIndex: number;
+    playedIndex: number; // Position in the performance, not in the score
     eventIndex: number;
     quant: number;
     staffIndex: number;
@@ -52,10 +53,15 @@ export const createTimeline = (score: Score, bpm: number): TimelineEvent[] => {
   staves.forEach((staff: Staff, staffIndex: number) => {
     const rawEvents: RawNoteEvent[] = [];
 
+    // The staff as performed. Ties are resolved against this, not the written measures: a note
+    // tied into a repeat's endings goes on into whichever ending the pass plays.
+    const measures = played.map(
+      ({ measureIndex }): Measure => staff.measures[measureIndex] ?? { id: '', events: [] }
+    );
+
     // Flatten all notes in this staff
-    staff.measures.forEach((measure: Measure, mIndex: number) => {
-      if (mIndex >= measureStartTimes.length) return;
-      const measureStartTime = measureStartTimes[mIndex];
+    measures.forEach((measure: Measure, playedIndex: number) => {
+      const measureStartTime = played[playedIndex].start * secondsPerQuant;
       let currentMeasureQuant = 0;
 
       measure.events.forEach((event: ScoreEvent, eIndex: number) => {
@@ -73,7 +79,7 @@ export const createTimeline = (score: Score, bpm: number): TimelineEvent[] => {
           if (!note.pitch) {
             if (process.env.NODE_ENV !== 'production') {
               console.warn('TimelineService: Note without pitch detected', {
-                measureIndex: mIndex,
+                measureIndex: played[playedIndex].measureIndex,
                 eventIndex: eIndex,
                 note,
               });
@@ -85,7 +91,7 @@ export const createTimeline = (score: Score, bpm: number): TimelineEvent[] => {
             duration: eventDurQuants * secondsPerQuant,
             pitch: note.pitch,
             tied: !!note.tied,
-            measureIndex: mIndex,
+            playedIndex,
             eventIndex: eIndex,
             quant: currentMeasureQuant,
             staffIndex,
@@ -117,8 +123,8 @@ export const createTimeline = (score: Score, bpm: number): TimelineEvent[] => {
         const next = rawEvents[i];
 
         const target = tail.tied
-          ? findTieTarget(staff.measures, {
-              measureIndex: tail.measureIndex,
+          ? findTieTarget(measures, {
+              measureIndex: tail.playedIndex,
               eventIndex: tail.eventIndex,
               pitch: current.pitch,
             })
@@ -126,7 +132,7 @@ export const createTimeline = (score: Score, bpm: number): TimelineEvent[] => {
         const isConnected =
           !!target &&
           next.pitch === current.pitch &&
-          target.measureIndex === next.measureIndex &&
+          target.measureIndex === next.playedIndex &&
           target.eventIndex === next.eventIndex;
 
         if (isConnected) {
@@ -159,7 +165,8 @@ export const createTimeline = (score: Score, bpm: number): TimelineEvent[] => {
         pitch: raw.pitch,
         frequency: freq,
         type: 'note',
-        measureIndex: raw.measureIndex,
+        measureIndex: played[raw.playedIndex].measureIndex,
+        pass: played[raw.playedIndex].pass,
         eventIndex: raw.eventIndex,
         staffIndex: raw.staffIndex,
         quant: raw.quant,
