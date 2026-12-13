@@ -184,6 +184,24 @@ score.selectAll('measure')
    .setInputMode('rest');  // Switch to rest entry mode
 ```
 
+### Repeat a Section with Endings
+
+Four measures, the first two played three times: the last of them has one ending for the first two
+passes and another for the third.
+
+```javascript
+const score = window.riffScore.active;
+
+// |: 1 |1., 2. 2 :| 3 times |3. 3 | 4 |
+score.setRepeatSign('start', 0)
+   .setRepeatSign('end', 1, 3)
+   .setEnding([1, 2], 1)
+   .setEnding([3], 2);
+
+// Without measures, the selected ones are meant
+score.select(3).setRepeatSign('end');
+```
+
 ---
 
 ## 3. Observability & Batch Operations
