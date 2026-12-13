@@ -1,6 +1,7 @@
-import type { Score } from '@/types';
+import type { Measure, Score } from '@/types';
 import { getMeasureCapacity } from '@/constants';
 import { getNoteDuration } from '@/utils/core';
+import { QUANT_EPSILON, sumQuants } from '@/utils/tuplet';
 
 /** Finite timeline grid, separate from the unlimited entry capacity of meter-free music. */
 export interface MeasureTiming {
@@ -8,6 +9,21 @@ export interface MeasureTiming {
   starts: number[];
   total: number;
 }
+
+/**
+ * Whether the music leaves a bar short of the meter. That is a property of the bar, not of one
+ * staff: there is music in it, and no staff fills it. A tuplet that is not complete says nothing.
+ */
+export const isBarUnderFull = (bar: Measure[], capacity: number): boolean => {
+  const lengths = bar.map(({ events }) => sumQuants(events));
+  return (
+    Number.isFinite(capacity) &&
+    lengths.some(({ quants }) => quants > 0) &&
+    lengths.every(
+      ({ quants, partialTuplet }) => !partialTuplet && quants < capacity - QUANT_EPSILON
+    )
+  );
+};
 
 /** Unmetered bars last as long as their longest staff; explicit barlines still synchronize staves. */
 export const getMeasureTiming = (score: Score, includePickups = false): MeasureTiming => {

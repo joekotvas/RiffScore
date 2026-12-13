@@ -167,7 +167,17 @@ export const tupletsFitTimeSignature = (
  * @param measures - Current measures
  * @param newTimeSignature - New time signature string (e.g., '4/4')
  */
-export const reflowScore = (measures: Measure[], newTimeSignature: string): Measure[] => {
+export const reflowScore = (measures: Measure[], newTimeSignature: string): Measure[] =>
+  newTimeSignature === 'none'
+    ? rebarMeasures(measures, newTimeSignature)
+    : // Lane E: drop ties whose same-pitch neighbor no longer sits immediately after them post-rebar.
+      repairTies(rebarMeasures(measures, newTimeSignature));
+
+/**
+ * The re-barring of {@link reflowScore} without its tie repair: for a run of measures that has
+ * music after it, where a tie out of the last one may still resolve.
+ */
+export const rebarMeasures = (measures: Measure[], newTimeSignature: string): Measure[] => {
   // Capacity comes from the single source of truth (derives any n/d, not just the fast-path table),
   // so reflow can never disagree with the validators about how many quants fill a bar.
   // Removing the meter preserves explicit barlines and chord anchors; only the capacity changes.
@@ -299,8 +309,7 @@ export const reflowScore = (measures: Measure[], newTimeSignature: string): Meas
     newMeasures.push({ id: measureId(), events: [], isPickup });
   }
 
-  // Lane E: drop ties whose same-pitch neighbor no longer sits immediately after them post-rebar.
-  return repairTies(newMeasures);
+  return newMeasures;
 };
 
 /**
