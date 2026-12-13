@@ -127,6 +127,25 @@ export interface ScoreTupletsGroup {
 }
 
 /**
+ * Repeats domain - repeat signs and endings on the selected measures
+ */
+export interface ScoreRepeatsGroup {
+  /** Whether measures are selected, so that there is something to act on */
+  canEdit: boolean;
+  hasStart: boolean;
+  /** How often the section is played, or null without an end repeat */
+  playCount: number | null;
+  /** The passes of the ending over the selection, or null without one */
+  endingNumbers: number[] | null;
+  toggleStart: () => void;
+  toggleEnd: () => void;
+  /** Sets the play count, and the end repeat with it if there is none */
+  setPlayCount: (times: number) => void;
+  setEnding: (numbers: number[]) => void;
+  removeEnding: () => void;
+}
+
+/**
  * History domain - undo/redo and transactions
  */
 export interface ScoreHistoryGroup {

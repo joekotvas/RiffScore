@@ -625,6 +625,12 @@ export const REPEAT_TIMES = {
   MAX: 99,
 };
 
+/** What the toolbar offers for a repeat. The API takes any play count and any ending numbers. */
+export const REPEAT_MENU = {
+  TIMES: [2, 3, 4],
+  ENDINGS: [[1], [2], [3], [1, 2]],
+};
+
 export const PIANO_RANGE = {
   min: 'A0', // MIDI 21
   max: 'C8', // MIDI 108

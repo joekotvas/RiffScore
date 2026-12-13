@@ -19,6 +19,7 @@
 @import '../components/Toolbar/Menus/styles/ClefOverlay.css';
 @import '../components/Toolbar/Menus/styles/KeySignatureOverlay.css';
 @import '../components/Toolbar/Menus/styles/TimeSignatureOverlay.css';
+@import '../components/Toolbar/Menus/styles/RepeatOverlay.css';
 
 /* Canvas */
 @import '../components/Canvas/styles/ScoreCanvas.css';

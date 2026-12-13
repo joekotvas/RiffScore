@@ -173,6 +173,7 @@ riffscore/
 │   │       ├── AccidentalControls.tsx
 │   │       ├── TupletControls.tsx
 │   │       ├── MeasureControls.tsx
+│   │       ├── RepeatControls.tsx
 │   │       ├── MelodyLibrary.tsx
 │   │       └── Menus/
 │   │           ├── DropdownOverlay.tsx
@@ -184,6 +185,7 @@ riffscore/
 │   │   ├── MusicService.ts   # TonalJS wrapper
 │   │   ├── TimelineService.ts# Playback timing
 │   │   ├── ChordService.ts   # Chord service barrel
+│   │   ├── repeats/          # Repeat structure and played order
 │   │   └── chord/            # Chord sub-services (9 files)
 │   │       ├── index.ts      # Re-exports
 │   │       ├── types.ts      # ChordParseResult, ChordComponents
@@ -299,6 +301,7 @@ riffscore/
 │   │   ├── useSamplerStatus.ts
 │   │   ├── useTitleEditor.ts
 │   │   ├── useTupletActions.ts
+│   │   ├── useRepeatActions.ts
 │   │   ├── useAccidentalContext.ts
 │   │   └── chord/            # Chord track hooks
 │   │       ├── index.ts
@@ -695,6 +698,7 @@ flowchart TD
 | `useMeasureActions` | Add/delete measures |
 | `useModifiers` | Duration, accidentals, ties |
 | `useTupletActions` | Tuplet creation/removal |
+| `useRepeatActions` | Repeat signs and endings on the selected measures |
 | `useKeyboardShortcuts` | Global keyboard handler |
 | `useScoreInteraction` | Drag/pitch operations |
 | `useMeasureInteraction` | Hit zone detection |

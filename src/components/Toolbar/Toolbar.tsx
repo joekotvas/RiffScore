@@ -19,6 +19,7 @@ import DurationControls from './DurationControls';
 import ModifierControls from './ModifierControls';
 import AccidentalControls from './AccidentalControls';
 import MeasureControls from './MeasureControls';
+import RepeatControls from './RepeatControls';
 import TupletControls from './TupletControls';
 import MelodyLibrary from './MelodyLibrary';
 import ToolbarButton from './ToolbarButton';
@@ -168,6 +169,9 @@ const Toolbar = forwardRef<ToolbarHandle, ToolbarProps>(
       canApply: canApplyTuplet,
       activeRatio: activeTupletRatio,
     } = ctx.tuplets;
+
+    // 7. Repeats
+    const { repeats } = ctx;
 
     // -- Handlers --
 
@@ -396,6 +400,10 @@ const Toolbar = forwardRef<ToolbarHandle, ToolbarProps>(
             isPickup={activeStaff.measures[0]?.isPickup}
             variant="ghost"
           />
+
+          <Divider />
+
+          <RepeatControls repeats={repeats} variant="ghost" />
         </div>
 
         {/* Transient feedback banner (tone by severity) */}
