@@ -6,7 +6,7 @@
  * spelling, accidental glyphs and display policies, written values, dots, ties, tuplets, rests,
  * bar padding, pickups, grand staves and chord anchors at once. A structural projection then pins
  * the fields the XML does not spell out the same way (clefs, pickup flags, chord anchors,
- * metadata) and guards against a vacuous string match.
+ * metadata, repeats) and guards against a vacuous string match.
  *
  * One deliberate normalization: a bar holding nothing but a whole-bar rest imports as the model's
  * empty bar (the exporter writes both as `<rest measure="yes"/>`), so the original is normalized
@@ -21,7 +21,7 @@ import { exportBarEvents } from '@/exporters/exportNormalize';
 import { getBarLengths } from '@/services/MeasureTiming';
 import { parseMusicXML } from '@/importers/musicXmlImporter';
 import type { Measure, Score } from '@/types';
-import { ev, score, shortBarScores, tuplet } from '../helpers/roundTripFixtures';
+import { ev, repeatScores, score, shortBarScores, tuplet } from '../helpers/roundTripFixtures';
 import { migrateScore } from '@/types';
 import { sumQuants } from '@/utils/tuplet';
 import { getMeasureTiming } from '@/services/MeasureTiming';
@@ -99,6 +99,8 @@ const project = (s: Score) => ({
   chords: (s.chordTrack ?? [])
     .map((c) => ({ measure: c.measure, quant: quantizeChordAnchor(c.quant), symbol: c.symbol }))
     .sort((a, b) => a.measure - b.measure || a.quant - b.quant),
+  repeatSigns: s.repeatSigns,
+  endings: s.endings,
 });
 
 const roundTrip = (original: Score) => {
@@ -121,6 +123,7 @@ const roundTrip = (original: Score) => {
 
 const fixtures: Record<string, Score> = {
   ...shortBarScores,
+  ...repeatScores,
   'accidentals in G major with cancellation and octave-specific memory': score(
     { keySignature: 'G' },
     {

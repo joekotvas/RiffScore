@@ -317,6 +317,7 @@ riffscore/
 │   │   ├── abcImporter.ts    # ABC 2.1-subset parser
 │   │   ├── musicXmlImporter.ts # Partwise/timewise MusicXML reader
 │   │   ├── importUtils.ts    # Shared fractions, warnings, quant decomposition, short bars
+│   │   ├── repeatTrack.ts    # Repeat signs and endings, bar line by bar line
 │   │   ├── xml.ts            # Minimal XML parser
 │   │   ├── mxl.ts            # .mxl (zip) container reader
 │   │   └── inflate.ts        # DEFLATE decoder

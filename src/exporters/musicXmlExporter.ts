@@ -1,6 +1,12 @@
-import { NOTE_TYPES, KEY_SIGNATURES, getMeasureCapacity } from '@/constants';
+import { NOTE_TYPES, KEY_SIGNATURES, REPEAT_TIMES, getMeasureCapacity } from '@/constants';
 import { getBarLengths, type BarLength } from '@/services/MeasureTiming';
-import { getSectionBounds } from '@/services/repeats/RepeatStructure';
+import {
+  findEndingAt,
+  findRepeatSign,
+  formatEndingNumbers,
+  getSectionBounds,
+  isEndingClosed,
+} from '@/services/repeats/RepeatStructure';
 import { exportBarEvents, metadataForExport } from './exportNormalize';
 import { chordExportPlan } from './chordPlacement';
 import {
@@ -587,6 +593,47 @@ const measureNumberAttributes = (score: Score, bars: BarLength[], capacity: numb
   });
 };
 
+/** A <barline> with these children, or nothing for an ordinary bar line. */
+const renderBarline = (location: 'left' | 'right', children: string[]): string =>
+  children.length === 0
+    ? ''
+    : `
+    <barline location="${location}">
+      ${children.join('\n      ')}
+    </barline>`;
+
+/** The start of an ending and a `|:`, which open a measure. */
+const renderLeftBarline = (score: Score, mIndex: number): string => {
+  const sign = findRepeatSign(score, 'start', mIndex);
+  const ending = findEndingAt(score, mIndex);
+  const children: string[] = [];
+  if (sign) children.push('<bar-style>heavy-light</bar-style>');
+  if (ending?.startMeasureIndex === mIndex) {
+    const label = formatEndingNumbers(ending.numbers);
+    children.push(`<ending number="${ending.numbers.join(', ')}" type="start">${label}</ending>`);
+  }
+  if (sign) children.push('<repeat direction="forward"/>');
+  return renderBarline('left', children);
+};
+
+/** The end of an ending and a `:|`, which close a measure. The last one closes every ending. */
+const renderRightBarline = (score: Score, mIndex: number, measureCount: number): string => {
+  const sign = findRepeatSign(score, 'end', mIndex);
+  const ending = findEndingAt(score, mIndex);
+  const children: string[] = [];
+  if (sign) children.push('<bar-style>light-heavy</bar-style>');
+  if (ending && Math.min(ending.endMeasureIndex, measureCount - 1) === mIndex) {
+    const type = isEndingClosed(score, ending) ? 'stop' : 'discontinue';
+    children.push(`<ending number="${ending.numbers.join(', ')}" type="${type}"/>`);
+  }
+  if (sign) {
+    const times = sign.times ?? REPEAT_TIMES.DEFAULT;
+    const timesAttr = times > REPEAT_TIMES.DEFAULT ? ` times="${times}"` : '';
+    children.push(`<repeat direction="backward"${timesAttr}/>`);
+  }
+  return renderBarline('right', children);
+};
+
 export const generateMusicXML = (score: Score): string => {
   const staves = score.staves || [getActiveStaff(score)];
   const timeSig = score.timeSignature || '4/4';
@@ -682,6 +729,7 @@ export const generateMusicXML = (score: Score): string => {
   for (let mIndex = 0; mIndex < measureCount; mIndex++) {
     const measureSpanQuants = measureSpanQuantsFor(mIndex);
     xml += `\n    <measure ${measureNumbers[mIndex]}>`;
+    xml += renderLeftBarline(score, mIndex);
 
     // Attributes appear on the first measure (pickup or first full measure).
     if (mIndex === 0) {
@@ -797,6 +845,7 @@ export const generateMusicXML = (score: Score): string => {
       });
     });
 
+    xml += renderRightBarline(score, mIndex, measureCount);
     xml += `\n    </measure>`;
   }
 

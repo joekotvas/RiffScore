@@ -12,8 +12,8 @@ import {
   allDurationsIntegral,
   validateMusicXmlStructure,
 } from '../fixtures/musicXmlStructure';
-import { end, ending, start } from '../fixtures/repeats';
-import { ev, score as scoreOf } from '../helpers/roundTripFixtures';
+import { end, ending, scoreWithRepeats, start } from '../fixtures/repeats';
+import { ev, repeatScores, score as scoreOf } from '../helpers/roundTripFixtures';
 
 /**
  * Create a minimal score with the specified clef
@@ -1333,5 +1333,68 @@ describe('MusicXML export of bars shorter than the meter', () => {
     const xml = generateMusicXML({ ...score, repeatSigns: [end(1)] });
     expect(numbers(xml)).toEqual(['number="1"', 'number="2"', 'number="X1" implicit="yes"']);
     expect(validateMusicXmlStructure(xml, [1, 2])).toEqual([]);
+  });
+});
+
+describe('MusicXML export of repeats and endings', () => {
+  /** The bar lines of each measure, without the white space between the tags. */
+  const barlines = (score: Score): string[] =>
+    generateMusicXML(score)
+      .split('</measure>')
+      .slice(0, -1)
+      .map((measure) =>
+        (measure.match(/<barline[\s\S]*?<\/barline>/g) ?? []).join('').replace(/>\s+</g, '><')
+      );
+
+  it('opens and closes a repeated section, with a count above two', () => {
+    expect(barlines(scoreWithRepeats(4, [start(0), end(1), start(2), end(3, 3)]))).toEqual([
+      '<barline location="left"><bar-style>heavy-light</bar-style><repeat direction="forward"/></barline>',
+      '<barline location="right"><bar-style>light-heavy</bar-style><repeat direction="backward"/></barline>',
+      '<barline location="left"><bar-style>heavy-light</bar-style><repeat direction="forward"/></barline>',
+      '<barline location="right"><bar-style>light-heavy</bar-style><repeat direction="backward" times="3"/></barline>',
+    ]);
+    expect(barlines(scoreWithRepeats(1, [end(0, 2)]))[0]).not.toContain('times');
+  });
+
+  it('opens an ending with its numbers, and turns it down only where the music goes back', () => {
+    expect(
+      barlines(scoreWithRepeats(5, [end(2, 4)], [ending([1, 2, 3], 1, 2), ending([4], 3)]))
+    ).toEqual([
+      '',
+      '<barline location="left"><ending number="1, 2, 3" type="start">1.-3.</ending></barline>',
+      '<barline location="right"><bar-style>light-heavy</bar-style><ending number="1, 2, 3" type="stop"/><repeat direction="backward" times="4"/></barline>',
+      '<barline location="left"><ending number="4" type="start">4.</ending></barline>' +
+        '<barline location="right"><ending number="4" type="discontinue"/></barline>',
+      '',
+    ]);
+  });
+
+  it('turns an ending down at the end of the score', () => {
+    expect(barlines(scoreWithRepeats(2, [start(1)], [ending([2], 1)]))[1]).toBe(
+      '<barline location="left"><bar-style>heavy-light</bar-style><ending number="2" type="start">2.</ending><repeat direction="forward"/></barline>' +
+        '<barline location="right"><ending number="2" type="stop"/></barline>'
+    );
+  });
+
+  it('writes no sign past the last measure, and ends every ending there', () => {
+    const score = scoreWithRepeats(2, [start(2), end(7)], [ending([1], 1, 5), ending([2], 6)]);
+    expect(barlines(score)).toEqual([
+      '',
+      '<barline location="left"><ending number="1" type="start">1.</ending></barline>' +
+        '<barline location="right"><ending number="1" type="stop"/></barline>',
+    ]);
+  });
+
+  it('puts bar lines first and last in their measure, once for a grand staff', () => {
+    const xml = generateMusicXML(
+      repeatScores['a grand staff whose endings run on into other music']
+    );
+    expect(xml.match(/<repeat /g)).toHaveLength(3);
+    for (const measure of xml.split('</measure>').slice(0, -1)) {
+      expect(measure.replace(/[\s\S]*<measure [^>]*>/, '')).not.toMatch(
+        /<(?:note|attributes|direction)[\s\S]*location="left"|location="right"[\s\S]*<note/
+      );
+    }
+    expect(validateMusicXmlStructure(xml)).toEqual([]);
   });
 });

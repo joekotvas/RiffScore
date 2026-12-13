@@ -11,6 +11,9 @@ import fc from 'fast-check';
 import { parseMusicXML } from '@/importers/musicXmlImporter';
 import type { Score, ScoreEvent } from '@/types';
 import { validateScore } from '@/utils/validation';
+import { findScoreStructureProblem } from '@/utils/scoreStructure';
+import { getPlaybackOrder } from '@/services/repeats/PlaybackOrder';
+import { end, ending, start } from '../fixtures/repeats';
 
 // ---------------------------------------------------------------------------
 // Helpers — a tiny MusicXML writer (divisions = 16, so a quarter is 16)
@@ -562,7 +565,7 @@ describe('MusicXML importer — tempo and directions', () => {
       'Dynamics and hairpins are not supported and were ignored (3 occurrences, first at bar 1)',
       'Octave shifts (8va/8vb) were ignored; written pitches were kept (bar 1)',
       'Other directions (pedal marks, brackets, …) were ignored (bar 1)',
-      'Segno, coda and D.C./D.S. marks were ignored; the music was imported once, in order (3 occurrences, first at bar 1)',
+      'Segno, coda and D.C./D.S. marks are not supported and were ignored (3 occurrences, first at bar 1)',
     ]);
   });
 });
@@ -1263,7 +1266,7 @@ describe('MusicXML importer — unsupported constructs', () => {
     expect(warningsOf(xml)).toEqual(['Figured bass was ignored (bar 1)']);
   });
 
-  it('reports lyrics, slurs, articulations and repeats once per category', () => {
+  it('reports lyrics, slurs and articulations once per category', () => {
     const xml = tune(
       note('C4', 'quarter', {
         notations: '<slur type="start"/><articulations><staccato/></articulations>',
@@ -1273,18 +1276,192 @@ describe('MusicXML importer — unsupported constructs', () => {
           notations: '<slur type="stop"/><fermata/>',
           extra: '<lyric><text>la</text></lyric>',
         }) +
-        note('E4', 'half', { notations: '<ornaments><trill-mark/></ornaments>' }) +
-        '<barline location="right"><bar-style>light-heavy</bar-style><repeat direction="backward"/></barline>',
-      '<barline location="left"><ending number="1" type="start"/></barline>' + note('F4', 'whole')
+        note('E4', 'half', { notations: '<ornaments><trill-mark/></ornaments>' })
     );
-    expect(bars(ok(xml))).toEqual(['C4q D4q E4h', 'F4w']);
+    expect(bars(ok(xml))).toEqual(['C4q D4q E4h']);
     expect(warningsOf(xml)).toEqual([
       'Lyrics are not supported and were ignored (2 occurrences, first at bar 1)',
       'Slurs are not supported and were ignored (2 occurrences, first at bar 1)',
       'Articulations, ornaments and other note decorations are not supported and were ignored (3 occurrences, first at bar 1)',
-      'Repeat signs are not supported; the music was imported once, as written (bar 1)',
-      'Repeat endings (1., 2. …) are not supported; every bar was imported in sequence (bar 2)',
     ]);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// Repeats and endings
+// ---------------------------------------------------------------------------
+
+describe('MusicXML importer — repeats and endings', () => {
+  const barline = (location: string, content: string): string =>
+    `<barline location="${location}">${content}</barline>`;
+  const forward = '<repeat direction="forward"/>';
+  const backward = (attrs = ''): string => `<repeat direction="backward"${attrs}/>`;
+  const bracket = (type: string, attrs = 'number="1"', text = ''): string =>
+    `<ending ${attrs} type="${type}">${text}</ending>`;
+
+  /** One part per list; a bar is what stands left and right of its whole note. */
+  const parts = (...written: [string, string][][]): string =>
+    doc('', {
+      partList: written.map((_, i) => `<score-part id="P${i + 1}"/>`).join(''),
+      parts: written
+        .map((bars, i) => {
+          const measures = bars.map(([left, right], index) =>
+            measure(index + 1, left + (index ? '' : ATTRIBUTES()) + note('C4', 'whole') + right)
+          );
+          return `<part id="P${i + 1}">${measures.join('')}</part>`;
+        })
+        .join(''),
+    });
+  const repeats = (xml: string) => {
+    const { repeatSigns, endings } = ok(xml);
+    return { repeatSigns, endings };
+  };
+  const plain: [string, string] = ['', ''];
+
+  it('reads a repeated section with its endings', () => {
+    const xml = parts([
+      plain,
+      [barline('left', forward), ''],
+      [
+        barline('left', bracket('start', 'number="1, 2"', '1.-2.')),
+        barline('right', bracket('stop', 'number="1, 2"') + backward(' times="3"')),
+      ],
+      [
+        barline('left', bracket('start', 'number="3"')),
+        barline('right', bracket('discontinue', 'number="3"')),
+      ],
+      plain,
+    ]);
+    expect(repeats(xml)).toEqual({
+      repeatSigns: [start(1), end(2, 3)],
+      endings: [ending([1, 2], 2), ending([3], 3)],
+    });
+    expect(warningsOf(xml)).toEqual([]);
+    expect(getPlaybackOrder(ok(xml)).map(({ measureIndex }) => measureIndex)).toEqual([
+      0, 1, 2, 1, 2, 1, 3, 4,
+    ]);
+  });
+
+  it('leaves a score without repeats without the fields', () => {
+    expect(ok(parts([plain]))).not.toHaveProperty('repeatSigns');
+    expect(ok(parts([plain]))).not.toHaveProperty('endings');
+  });
+
+  it('gives a sign to the measure it opens or closes, whichever bar line has it', () => {
+    const { repeatSigns } = repeats(
+      parts([
+        ['', barline('right', forward)],
+        plain,
+        [barline('left', backward()), `<barline>${backward()}</barline>`],
+      ])
+    );
+    expect(repeatSigns).toEqual([start(1), end(1), end(2)]);
+  });
+
+  it.each([
+    ['', undefined],
+    [' times="2"', undefined],
+    [' times="x"', undefined],
+    [' times="4"', 4],
+    [' times="99999999999999999999"', 99],
+  ])('reads a backward repeat with%s', (attrs, times) => {
+    const { repeatSigns } = repeats(parts([['', barline('right', backward(attrs))]]));
+    expect(repeatSigns).toEqual([end(0, times)]);
+  });
+
+  it.each([' times="1"', ' times="0"', ' times="-3"'])('takes%s as no repeat', (attrs) => {
+    const { repeatSigns } = repeats(parts([['', barline('right', backward(attrs))]]));
+    expect(repeatSigns).toBeUndefined();
+  });
+
+  it('counts once what several parts write', () => {
+    const bars: [string, string][] = [
+      [barline('left', forward), ''],
+      [barline('left', bracket('start')), barline('right', bracket('stop') + backward())],
+    ];
+    const xml = parts(bars, bars);
+    expect(repeats(xml)).toEqual({ repeatSigns: [start(0), end(1)], endings: [ending([1], 1)] });
+    expect(warningsOf(xml)).toEqual([]);
+  });
+
+  it('ends an ending without a stop before the next one, or with the music', () => {
+    const { endings } = repeats(
+      parts([
+        [barline('left', bracket('start')), ''],
+        plain,
+        [barline('left', bracket('start', 'number="2"')), ''],
+        plain,
+      ])
+    );
+    expect(endings).toEqual([ending([1], 0, 1), ending([2], 2, 3)]);
+  });
+
+  it('reads the numbers from the text when the attribute has none', () => {
+    const { endings } = repeats(
+      parts([
+        [barline('left', bracket('start', 'number=" "', '1.-3.')), ''],
+        [barline('left', bracket('start', '', '4.')), ''],
+      ])
+    );
+    expect(endings).toEqual([ending([1, 2, 3], 0), ending([4], 1)]);
+  });
+
+  it('skips what it cannot read, with a warning, and keeps the music', () => {
+    const xml = parts([
+      [barline('left', backward()), barline('right', bracket('stop'))],
+      [
+        barline('left', bracket('start', 'number="7-5"', 'fine')),
+        barline('right', bracket('stop', 'number="7-5"') + forward),
+      ],
+    ]);
+    expect(repeats(xml)).toEqual({ repeatSigns: undefined, endings: undefined });
+    expect(ok(xml).staves[0].measures).toHaveLength(2);
+    expect(warningsOf(xml)).toEqual([
+      'Repeat endings that could not be read were ignored (2 occurrences, first at bar 1)',
+      'Repeat signs without a bar to repeat were ignored (2 occurrences)',
+    ]);
+  });
+
+  it('skips a repeat in the middle of a bar', () => {
+    const half = note('C4', 'half');
+    const xml = tune(half + barline('middle', forward) + half, half + barline('middle', '') + half);
+    expect(ok(xml).repeatSigns).toBeUndefined();
+    expect(warningsOf(xml)).toEqual(['Repeats in the middle of a bar were ignored (bar 1)']);
+  });
+
+  it('gives a sound score whatever the bar lines say', () => {
+    const content = fc.array(
+      fc.constantFrom(
+        forward,
+        backward(),
+        backward(' times="1000000000000"'),
+        backward(' times="-1"'),
+        bracket('start'),
+        bracket('start', 'number="1-999999999, 4-2, 0"'),
+        bracket('start', `number="${'1 '.repeat(50)}${' '.repeat(5000)}x"`),
+        bracket('start', 'number="x"'),
+        bracket('stop'),
+        bracket('discontinue', 'number="2"'),
+        bracket('', '')
+      ),
+      { maxLength: 2 }
+    );
+    const line = fc
+      .tuple(fc.constantFrom('left', 'right', 'middle', ''), content)
+      .map(([location, children]) => barline(location, children.join('')));
+    const bars = fc.array(fc.tuple(line, line), { minLength: 1, maxLength: 6 });
+    fc.assert(
+      fc.property(bars, bars, (upper, lower) => {
+        const score = ok(parts(upper, lower));
+        expect(findScoreStructureProblem(score)).toBeNull();
+        const endings = score.endings ?? [];
+        endings.slice(1).forEach((later, i) => {
+          expect(later.startMeasureIndex).toBeGreaterThan(endings[i].endMeasureIndex);
+        });
+        expect(() => getPlaybackOrder(score)).not.toThrow();
+      }),
+      { numRuns: 300 }
+    );
   });
 });
 

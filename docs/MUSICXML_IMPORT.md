@@ -148,6 +148,16 @@ MusicXML documentation of `implicit`.
 ratio — import as written and are reported (`Bar 3 holds more than a full bar (72/64 quants)`, the
 first eight individually and the rest as a count) so they can be fixed in the editor.
 
+**Repeats and endings.** `<repeat direction="forward">` and `direction="backward"` become repeat
+signs (`repeatSigns`), `times` included when it is above 2 (99 at most; `times="1"` is no repeat),
+and `<ending>` brackets become `endings`. The numbers come from the `number` attribute, or from the
+printed text when the attribute has none. A sign belongs to the bar it opens or closes, whichever
+bar line carries it, and one that several parts write counts once. An ending without a right end
+stops before the next ending or with the music. A bracket without a readable number or without a
+bar, or one that overlaps another, is left out (warning), as is a repeat in the middle of a bar.
+The exporter writes the same bar lines: `light-heavy` and `heavy-light` for the signs, and
+`type="discontinue"` for an ending that the music runs out of.
+
 ---
 
 ## 7. Chord symbols
@@ -185,7 +195,7 @@ category with the bar it first occurred in and an occurrence count:
 
 | Construct | Behaviour |
 | :--- | :--- |
-| Repeats (`<repeat>`), endings (`<ending>`), segno / coda / D.C. / D.S. (`<sound dacapo …>`) | The music is imported once, in order (the model has no repeats yet, #28). |
+| Segno / coda / D.C. / D.S. (`<sound dacapo …>`) | Ignored; repeats and endings are read without them. |
 | Extra voices on a staff | Only the first voice is kept. |
 | Key, meter, clef and tempo changes after the first | The first one stays (see [§5](#5-attributes)). |
 | Slurs `<slur>` | Ignored. |
@@ -234,12 +244,14 @@ Bar 17 holds more than a full bar (80/64 quants)
 
 - **Exporter round trip** (`musicXmlRoundTrip.test.ts`): for every bundled melody and a set of
   synthetic fixtures (accidentals, double accidentals, courtesies, dotted values, ties, tuplets,
-  chord symbols, pickups, short bars, grand staff, 6/8, alto/tenor clefs, metadata), exporting the
-  imported score reproduces the original MusicXML byte for byte, and a structural projection
-  matches.
+  chord symbols, pickups, short bars, repeats and endings, grand staff, 6/8, alto/tenor clefs,
+  metadata), exporting the imported score reproduces the original MusicXML byte for byte, and a
+  structural projection matches.
 - **Semantics** (`musicXmlImporter.test.ts`): first-principles cases for each construct above,
   a MuseScore-style export with its layout noise, timewise documents, and fast-check fuzzing to
   show the parser never throws.
+- **Bar lines** (`repeatTrack.test.ts`): what several parts' repeats and endings come to,
+  contradictory and impossible ones included.
 - **XML reader** (`xml.test.ts`): every construct a MusicXML file can contain, error lines,
   agreement with fast-xml-parser, and a serialize → parse property test.
 - **Compressed files** (`mxl.test.ts`): the DEFLATE decoder against Node's zlib at every level,

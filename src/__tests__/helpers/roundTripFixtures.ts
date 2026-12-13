@@ -10,6 +10,7 @@
  */
 
 import type { Score, ScoreEvent } from '@/types';
+import { end, ending, start } from '../fixtures/repeats';
 
 let seq = 0;
 export const nid = (): string => `n${++seq}`;
@@ -152,4 +153,83 @@ export const shortBarScores: Record<string, Score> = {
       ],
     }
   ),
+};
+
+/** Scores with repeat signs and endings, for both round trips. */
+export const repeatScores: Record<string, Score> = {
+  'a pickup, a cut bar, a section played three times and two endings': {
+    ...score(
+      { timeSignature: '3/4', chords: [[4, 0, 'C']] },
+      {
+        clef: 'treble',
+        measures: [
+          { pickup: [ev('G4:q')] },
+          [ev('C5:h'), ev('B4:q')],
+          { pickup: [ev('A4:h')] },
+          { pickup: [ev('B4:8'), ev('C5:8')] }, // |: cuts the bar in two
+          [ev('D5:h.')],
+          { pickup: [ev('E5:h')] }, // :| does it again
+          [ev('F5:h.')],
+          { pickup: [ev('C5:h')] },
+        ],
+      }
+    ),
+    repeatSigns: [start(3), end(5, 3)],
+    endings: [ending([1, 2], 5), ending([3], 6, 7)],
+  },
+  'two repeated parts that meet on one bar line': {
+    ...score(
+      {},
+      { clef: 'treble', measures: ['C4:w', 'D4:w', 'E4:w', 'F4:w'].map((s) => [ev(s)]) }
+    ),
+    repeatSigns: [start(0), end(1), start(2), end(3)],
+  },
+  'repeated parts of different counts that meet, one of them at the start of a line': {
+    ...score(
+      {},
+      {
+        clef: 'treble',
+        measures: ['C4:w', 'D4:w', 'E4:w', 'F4:w', 'G4:w', 'A4:w', 'B4:w', 'C5:w', 'D5:w'].map(
+          (s) => [ev(s)]
+        ),
+      }
+    ),
+    repeatSigns: [start(0), end(1, 3), start(2), end(3), start(4), end(5, 4)],
+  },
+  'a grand staff whose endings run on into other music': {
+    ...score(
+      { timeSignature: '2/4' },
+      {
+        clef: 'treble',
+        measures: [
+          [ev('E4:h')],
+          [ev('F4:h')],
+          [ev('G4:h')],
+          [ev('A4:h')],
+          [],
+          [ev('B4:h')],
+          [ev('C5:h')],
+        ],
+      },
+      {
+        clef: 'bass',
+        measures: [
+          [ev('C3:h')],
+          [ev('D3:h')],
+          [],
+          [ev('F3:h')],
+          [ev('G3:h')],
+          [ev('A3:h')],
+          [ev('C3:h')],
+        ],
+      }
+    ),
+    repeatSigns: [end(1), start(5), end(6)],
+    endings: [ending([1], 1), ending([2], 2), ending([1, 2, 3, 5], 6)],
+  },
+  'a single measure that is a whole repeat, with an ending after it': {
+    ...score({}, { clef: 'treble', measures: ['C4:w', 'D4:w', 'E4:w'].map((s) => [ev(s)]) }),
+    repeatSigns: [start(1), end(1, 99)],
+    endings: [ending([1], 2)],
+  },
 };
