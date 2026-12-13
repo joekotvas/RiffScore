@@ -59,6 +59,8 @@ interface RiffScoreConfig {
     measureCount?: number;   // Number of measures to generate
     staves?: Staff[];        // Explicit content (overrides generator); staff.clef: 'treble' | 'bass' | 'alto' | 'tenor' | 'grand'
     chordTrack?: ChordSymbol[]; // Chord symbols for the initial score (with staves or generated staves)
+    repeatSigns?: RepeatSign[]; // Repeat signs for the initial score, likewise
+    endings?: Ending[];         // Ending (volta) brackets for the initial score, likewise
     abc?: string;            // ABC notation to import as the initial score (overrides staves and generator options)
     musicxml?: string;       // MusicXML text to import as the initial score (abc wins when both are given)
   };
@@ -150,7 +152,8 @@ const myComposition = {
 A `chordTrack` given alongside `staves` (or the generator options) is part of the initial score, so a
 saved score can be passed whole: `<RiffScore config={{ score: savedScore }} />`. Each entry is
 `{ id, measure, quant, symbol }` with a measure-local `quant`. An `abc` or `musicxml` import uses
-its own chords, and `chord.recognition` replaces the chord track when enabled.
+its own chords, and `chord.recognition` replaces the chord track when enabled. `repeatSigns` and
+`endings` are kept in the same way (see [Data Model](./DATA_MODEL.md#5b-repeats-and-endings)).
 
 The score is checked before it is used. Where the editor cannot hold it (see
 [malformed scores](./API.md#malformed-scores)) a console warning names the problem and what is

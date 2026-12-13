@@ -1121,6 +1121,9 @@ export interface RiffScoreConfig {
      * `chord.recognition` is enabled, recognition owns the chord track and replaces these.
      */
     chordTrack?: ChordSymbol[];
+    /** Repeat signs and ending brackets for the initial score, like `chordTrack` */
+    repeatSigns?: RepeatSign[];
+    endings?: Ending[];
 
     /**
      * ABC notation to import as the initial score (see docs/ABC_IMPORT.md). Takes precedence
