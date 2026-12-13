@@ -8,6 +8,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 ## [Unreleased]
 
 ### Added
+- Repeat signs with a play count and first, second and further endings (also one ending for several passes, "1., 2."). They are drawn in scroll, page and print view, set with the new repeat controls in the toolbar or with `setRepeatSign`, `removeRepeatSign`, `setEnding` and `removeEnding`, accepted in `config.score`, and kept on their music when measures are added or removed or the time signature changes. Playback follows the written order; `getPlaybackState()` and custom controls report which `pass` is sounding. MusicXML and ABC import and export read and write them. Segno, coda and D.C./D.S. are still ignored on import.
 - `api.replaceMeasures()` puts externally prepared measures into one staff as a single undoable step, validated and all-or-nothing; `api.getRevision()` lets a caller have it refused when the score changed in the meantime. Adds the `measure-replacement` extension capability.
 - View-only `annotations` for short notehead labels and ordered, staff-scoped text rows, with synchronized horizontal spacing and content-aware scroll/page/print layout.
 - Headless written-pitch/key queries and the `score-annotations` extension capability.
@@ -34,6 +35,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 - ABC and MusicXML export keep chord symbols that sit on a beat only a lower staff starts; they were dropped whenever the top staff held a longer note. MusicXML import now anchors symbols the same way instead of moving them to the top staff's notes. A symbol that still cannot be written (nothing starts on its beat, a later symbol shares its beat, MusicXML cannot name it, or it holds a double quote, which used to break the ABC line) is reported with `EXPORT_WARNINGS`.
 - ABC export writes rests for a pickup or unmetered bar that one voice leaves empty, so the voice's later bars and chord symbols stay in their own bars. MusicXML export writes every bar of the longest staff instead of stopping at the top staff's last bar, a pickup the top staff leaves empty lasts as long as the other staves' instead of a whole bar, and a pickup only a lower staff marks is still written as one.
 - Export no longer fails on a score whose `metadata` has no title.
+- MusicXML and ABC import keep every bar that is shorter than the meter at its length, not only a pickup, and export no longer fills it with rests: a bar cut in two by a repeat sign, or a last bar that gives back the length of the pickup.
 
 
 ## [1.0.0-alpha.18] - 2026-09-18

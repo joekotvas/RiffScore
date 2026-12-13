@@ -6,7 +6,7 @@ import {
   applyMeasureCentering,
 } from '@/engines/layout';
 import { calculateTupletBrackets } from '@/engines/layout/tuplets';
-import { BeamGroup } from '@/engines/layout/types';
+import { BeamGroup, MeasureInsets } from '@/engines/layout/types';
 
 /**
  * Hook to compute all layout-related data for a measure.
@@ -28,6 +28,7 @@ import { BeamGroup } from '@/engines/layout/types';
  *   (justified) layout path, so it must thread the key like scoreLayout does (#234).
  * @param timeSignature - Optional time signature for meter-aware beam grouping (default: '4/4')
  * @param tieStops - Ids of tie-continuation notes (no accidental glyph; see collectTieStops)
+ * @param insets - Room taken inside the bar lines by repeat signs (unstretched)
  */
 export function useMeasureLayout(
   events: ScoreEvent[],
@@ -38,7 +39,8 @@ export function useMeasureLayout(
   stretchFactor: number = 1.0,
   keySignature: string = 'C',
   timeSignature: string = '4/4',
-  tieStops?: ReadonlySet<string>
+  tieStops?: ReadonlySet<string>,
+  insets?: MeasureInsets
 ) {
   // Core measure layout
   const measureLayout = useMemo(() => {
@@ -51,7 +53,9 @@ export function useMeasureLayout(
       stretchFactor,
       keySignature,
       tieStops,
-      timeSignature
+      timeSignature,
+      undefined,
+      insets
     );
   }, [
     events,
@@ -62,6 +66,7 @@ export function useMeasureLayout(
     keySignature,
     tieStops,
     timeSignature,
+    insets,
   ]);
 
   const { hitZones, eventPositions, totalWidth, processedEvents } = measureLayout;
@@ -76,10 +81,14 @@ export function useMeasureLayout(
       processedEvents.length === 1 &&
       processedEvents[0].id === 'rest-placeholder'
     ) {
-      return applyMeasureCentering(processedEvents, effectiveWidth);
+      return applyMeasureCentering(
+        processedEvents,
+        effectiveWidth,
+        insets && { start: insets.start * stretchFactor, end: insets.end * stretchFactor }
+      );
     }
     return processedEvents;
-  }, [processedEvents, forcedWidth, effectiveWidth]);
+  }, [processedEvents, forcedWidth, effectiveWidth, insets, stretchFactor]);
 
   // Beam grouping for 8th/16th notes (meter-aware via timeSignature)
   const beamGroups = useMemo(() => {

@@ -90,6 +90,10 @@ export interface MeasureProps {
   forcedWidth?: number; // For Grand Staff sync
   forcedEventPositions?: Record<number, number>;
   measureLayout?: MeasureLayoutV2;
+  isRepeatStart?: boolean; // Draws a start repeat at the left edge
+  isRepeatEnd?: boolean; // Draws an end repeat at the right edge, in place of the bar line
+  repeatCount?: number; // Times played, written above the end repeat
+  followsRepeatEnd?: boolean; // The measure before it on this system ends with a repeat
 
   // 3. Justification (Page View)
   /** Stretch factor for justified systems (default: 1.0 = no stretch) */

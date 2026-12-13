@@ -269,6 +269,25 @@ export const validateScore = (score: Score): ScoreValidation => {
     });
   });
 
+  // A sign or an ending past the last measure is held but means nothing, and where two endings
+  // overlap only the first is played. Neither belongs to one staff: reported on the top one.
+  const report = (measureIndex: number, reason: string): number =>
+    errors.push({ staffIndex: 0, measureIndex, reason });
+  score.repeatSigns?.forEach(({ type, measureIndex }) => {
+    if (measureIndex >= expectedCount) report(measureIndex, `${type} repeat past the last measure`);
+  });
+  const endings = [...(score.endings ?? [])].sort(
+    (a, b) => a.startMeasureIndex - b.startMeasureIndex
+  );
+  endings.forEach(({ startMeasureIndex, endMeasureIndex }, i) => {
+    if (endMeasureIndex >= expectedCount) {
+      report(endMeasureIndex, 'ending reaches past the last measure');
+    }
+    if (i > 0 && startMeasureIndex <= endings[i - 1].endMeasureIndex) {
+      report(startMeasureIndex, 'ending overlaps the one before it');
+    }
+  });
+
   return { valid: errors.length === 0, errors };
 };
 

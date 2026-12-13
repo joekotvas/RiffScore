@@ -12,6 +12,9 @@ import { parseABC } from '@/importers/abcImporter';
 import type { Score, ScoreEvent } from '@/types';
 import { NOTE_TYPES } from '@/constants';
 import { isValidPitch, validateScore } from '@/utils/validation';
+import { findScoreStructureProblem } from '@/utils/scoreStructure';
+import { getPlaybackOrder } from '@/services/repeats/PlaybackOrder';
+import { end, ending, start } from '../fixtures/repeats';
 
 // ---------------------------------------------------------------------------
 // Helpers
@@ -448,7 +451,138 @@ describe('ABC importer — chords, ties and tuplets', () => {
 });
 
 // ---------------------------------------------------------------------------
-// Bars, repeats, chord symbols, inline fields
+// Repeats and endings
+// ---------------------------------------------------------------------------
+
+describe('ABC importer — repeats and endings', () => {
+  const repeats = (abc: string, header?: string) => {
+    const { repeatSigns, endings } = ok(tune(abc, header));
+    return { repeatSigns, endings };
+  };
+
+  it('reads a repeated section with its endings', () => {
+    const abc = tune('A8 |: B8 |1,2 c8 ::|3 d8 || e8 |]');
+    expect(repeats('A8 |: B8 |1,2 c8 ::|3 d8 || e8 |]')).toEqual({
+      repeatSigns: [start(1), end(2, 3)],
+      endings: [ending([1, 2], 2), ending([3], 3)],
+    });
+    expect(bars(ok(abc))).toEqual(['A4w', 'B4w', 'C5w', 'D5w', 'E5w']);
+    expect(warningsOf(abc)).toEqual([]);
+    expect(getPlaybackOrder(ok(abc)).map(({ measureIndex }) => measureIndex)).toEqual([
+      0, 1, 2, 1, 2, 1, 3, 4,
+    ]);
+  });
+
+  it('leaves a tune without repeats without the fields', () => {
+    expect(ok(tune('A8 | B8 |]'))).not.toHaveProperty('repeatSigns');
+    expect(ok(tune('A8 | B8 |]'))).not.toHaveProperty('endings');
+  });
+
+  it.each(['::', ':|:', ':||:', ':||||:', ':| |:', ':|\n|:', ':|]\n[|:'])(
+    'reads %j as the end of one section and the start of the next',
+    (sign) => {
+      expect(repeats(`A8 ${sign} B8 |`).repeatSigns).toEqual([end(0), start(1)]);
+    }
+  );
+
+  it.each([
+    ['|:: A8 ::|', [start(0), end(0, 3)]],
+    ['|: A8 :::|', [start(0), end(0, 4)]],
+    ['|:: A8 :|', [start(0), end(0, 3)]], // one of the two says three times
+    ['|:: A8 ::|: B8 :|', [start(0), end(0, 3), start(1), end(1)]],
+    ['|:: A8 ::| B8 :|', [start(0), end(0, 3), end(1)]],
+    ['A8 :::: B8 ::|', [end(0, 3), start(1), end(1, 3)]],
+    ['A8 ::: B8 |', [end(0), start(1)]],
+    [`A8 ${':'.repeat(5000)}|`, [end(0, 99)]],
+  ])('counts one time more than the colons of a sign: %s', (abc, signs) => {
+    expect(repeats(abc).repeatSigns).toEqual(signs);
+  });
+
+  it.each([
+    ['A8 |1 B8 :|2 c8 |]', [ending([1], 1), ending([2], 2)]],
+    ['A8 | [1 B8 :| [2 c8 |]', [ending([1], 1), ending([2], 2)]],
+    ['A8 |[1-3 B8 :|\n[4,6-7 c8 |]', [ending([1, 2, 3], 1), ending([4, 6, 7], 2)]],
+  ])('reads the numbers of an ending: %s', (abc, endings) => {
+    expect(repeats(abc).endings).toEqual(endings);
+  });
+
+  it.each([
+    ['another ending', 'A8 |1 B8 | c8 |2 d8 | e8 |]', [ending([1], 1, 2), ending([2], 3, 4)]],
+    ['||', 'A8 |1 B8 | c8 || d8 |]', [ending([1], 1, 2)]],
+    ['|]', 'A8 |1 B8 | c8 |] d8 |]', [ending([1], 1, 2)]],
+    ['[|', 'A8 |1 B8 | c8 [| d8 |]', [ending([1], 1, 2)]],
+    ['|:', 'A8 |1 B8 | c8 |: d8 |]', [ending([1], 1, 2)]],
+    [':|', 'A8 |1 B8 | c8 :| d8 |]', [ending([1], 1, 2)]],
+    ['the end of the tune, not at [|]', 'A8 |1 B8 [|] c8 | d8', [ending([1], 1, 3)]],
+  ])('ends an ending at %s', (_name, abc, endings) => {
+    expect(repeats(abc).endings).toEqual(endings);
+  });
+
+  it('counts once what both voices of a grand staff write', () => {
+    const abc = tune('V:1\n|: C8 |1 D8 :|2 E8 |]\nV:2\n|: C,8 |1 D,8 :|2 E,8 |]');
+    const { repeatSigns, endings } = ok(abc);
+    expect(repeatSigns).toEqual([start(0), end(1)]);
+    expect(endings).toEqual([ending([1], 1), ending([2], 2)]);
+    expect(warningsOf(abc)).toEqual([]);
+  });
+
+  it('reads signs that only one voice writes', () => {
+    const { repeatSigns } = ok(tune('V:1\nC8 | D8 |\nV:2\n|: C,8 | D,8 :|'));
+    expect(repeatSigns).toEqual([start(0), end(1)]);
+  });
+
+  it('skips what it cannot read, with a warning, and keeps the music', () => {
+    const abc = tune(':| A8 |0 B8 |5-2 c8 |:');
+    expect(repeats(':| A8 |0 B8 |5-2 c8 |:')).toEqual({});
+    expect(bars(ok(abc))).toEqual(['A4w', 'B4w', 'C5w']);
+    expect(warningsOf(abc)).toEqual([
+      'Repeat endings that could not be read were ignored (2 occurrences, first at line 6)',
+      'Repeat signs without a bar to repeat were ignored (2 occurrences)',
+    ]);
+  });
+
+  it('takes a colon by itself for no bar line', () => {
+    expect(body('A4 : B4 |')).toEqual(['A4h B4h']);
+    expect(warningsOf(tune('A4 : B4 |'))).toEqual([
+      'Unrecognized character ":" was ignored (line 6)',
+    ]);
+  });
+
+  it('gives a sound score whatever the bar lines say', () => {
+    const sign = fc.constantFrom(
+      '|',
+      '|:',
+      ':|',
+      '::',
+      ':::::::|',
+      '||',
+      '|]',
+      '[|]',
+      '|1',
+      ':|2',
+      '[1',
+      '[1-999999999,4-2,0',
+      '[99999999999999999999',
+      '\n'
+    );
+    const voice = fc.array(fc.oneof(sign, fc.constant('C8')), { minLength: 1, maxLength: 16 });
+    fc.assert(
+      fc.property(voice, voice, (upper, lower) => {
+        const score = ok(tune(`V:1\nC8 ${upper.join(' ')}\nV:2\n${lower.join(' ')}`));
+        expect(findScoreStructureProblem(score)).toBeNull();
+        const endings = score.endings ?? [];
+        endings.slice(1).forEach((later, i) => {
+          expect(later.startMeasureIndex).toBeGreaterThan(endings[i].endMeasureIndex);
+        });
+        expect(() => getPlaybackOrder(score)).not.toThrow();
+      }),
+      { numRuns: 300 }
+    );
+  });
+});
+
+// ---------------------------------------------------------------------------
+// Bars, chord symbols, inline fields
 // ---------------------------------------------------------------------------
 
 describe('ABC importer — bars and structure', () => {
@@ -462,18 +596,6 @@ describe('ABC importer — bars and structure', () => {
     expect(body('A2 | | B2')).toEqual(['A4q', 'B4q']);
     expect(body('|: A2 :|\n|: B2 :|')).toEqual(['A4q', 'B4q']);
     expect(body('A2 |\n')).toEqual(['A4q']);
-  });
-
-  it('imports repeated sections once and warns about repeats and endings', () => {
-    const r = parseABC(tune('|: A2 |1 B2 :|2 c2 | [1 d2 :: e2 |'));
-    expect(r.ok && bars(r.score)).toEqual(['A4q', 'B4q', 'C5q', 'D5q', 'E5q']);
-    expect(r.warnings).toHaveLength(2);
-    expect(r.warnings).toEqual(
-      expect.arrayContaining([
-        expect.stringMatching(/Repeat signs are not supported.*\(3 occurrences, first at line 6\)/),
-        expect.stringMatching(/Repeat endings .*\(3 occurrences, first at line 6\)/),
-      ])
-    );
   });
 
   it('anchors chord symbols to the next note, rest or chord', () => {
@@ -541,10 +663,21 @@ describe('ABC importer — bars and structure', () => {
     ]);
   });
 
-  it('marks an under-full first bar followed by more music as a pickup', () => {
-    const score = ok(tune('D | G2 A2 B2 c2 | d4 |'));
-    expect(score.staves[0].measures.map((m) => !!m.isPickup)).toEqual([true, false, false]);
-    expect(ok(tune('D E')).staves[0].measures[0].isPickup).toBeUndefined();
+  it('marks every bar shorter than the meter as short, but not a tune of a single bar', () => {
+    const short = (abc: string) => ok(abc).staves[0].measures.map((m) => !!m.isPickup);
+    expect(short(tune('D | G2 A2 B2 c2 | d4 |'))).toEqual([true, false, true]);
+    expect(short(tune('G8 | A6 :| B2 | c8 | z2 |'))).toEqual([false, true, true, false, true]);
+    expect(short(tune('G8 | A6 z2 | z8 | Z | (3ABc'))).toEqual([false, false, false, false, true]);
+    expect(short(tune('D E'))).toEqual([false]);
+    expect(short(tune('D | G2 |', 'M:none\nL:1/8\nK:C'))).toEqual([false, false]);
+  });
+
+  it('marks a bar as short only when every voice leaves it so, and then in every voice', () => {
+    const score = ok(tune('V:1\nC2 | G8 | A4 | B4 |\nV:2\nZ | C8 | C8 | z2 |'));
+    expect(score.staves.map((s) => s.measures.map((m) => !!m.isPickup))).toEqual([
+      [true, false, false, true],
+      [true, false, false, true],
+    ]);
   });
 
   it('reports an over-full bar as a warning but still imports it', () => {

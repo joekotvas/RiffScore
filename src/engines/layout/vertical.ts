@@ -45,7 +45,7 @@ export const unionExtents = (extents: StaffExtent[]): StaffExtent =>
  * accidentals and flags stay within those bounds.
  */
 export const calculateMeasureExtent = (
-  relativeLayout: MeasureLayout,
+  relativeLayout: Pick<MeasureLayout, 'processedEvents'>,
   beamGroups: BeamGroup[],
   tupletGroups: TupletBracketGroup[]
 ): StaffExtent => {
@@ -167,3 +167,7 @@ export const calculateChordTrackY = (staffTop: number, inkTop: number, fontSize 
     staffTop - CONFIG.chordTrack.minDistanceFromStaff,
     inkTop - CONFIG.chordTrack.paddingAboveNotes - fontSize / 2
   );
+
+/** Top of the chord text on the line that `calculateChordTrackY` gives. */
+export const calculateChordTextTop = (staffTop: number, inkTop: number, fontSize = 20): number =>
+  calculateChordTrackY(staffTop, inkTop, fontSize) - fontSize / 2;

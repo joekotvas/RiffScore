@@ -77,6 +77,7 @@ export function ScoreInteractionProvider({
       modifiers,
       tuplets,
       measures: guardGroup(source.measures),
+      repeats: guardGroup(source.repeats),
       navigation: {
         ...guardGroup(source.navigation),
         move: guard((direction, shift, chords) =>

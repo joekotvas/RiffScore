@@ -30,6 +30,7 @@ import {
   DEFAULT_CHORD_DISPLAY,
 } from '@/types';
 import type {
+  MeasurePosition,
   SystemLayout,
   ScoreViewConfig,
   ScoreBounds,
@@ -41,23 +42,25 @@ import { HitZone } from '@/engines/layout/types';
 import { useScoreContext } from '@/context/ScoreContext';
 import { ThemeOverride, themeCSSVariables } from '@/context/ThemeContext';
 import { useScoreInteraction } from '@/hooks/interaction';
-import { useAutoScroll, useCursorLayout, usePageLayout } from '@/hooks/layout';
+import { useAutoScroll, useCursorJump, useCursorLayout, usePageLayout } from '@/hooks/layout';
 import { useScoreLayout } from '@/hooks/layout';
 import { useDragToSelect } from '@/hooks/interaction';
 import GrandStaffBracket from '../Assets/GrandStaffBracket';
-import { calculateChordTrackY } from '@/engines/layout/vertical';
+import { calculateChordTextTop, calculateChordTrackY } from '@/engines/layout/vertical';
 import { CLAMP_LIMITS, STAFF_HEIGHT, getMeasureCapacity } from '@/constants';
 import { getNoteDuration } from '@/utils/core';
 import { findEventAtQuantPosition } from '@/utils/navigation/crossStaff';
 import { LassoSelectCommand } from '@/commands/selection';
 import { ChordTrack } from './ChordTrack';
+import { Ending } from './Ending';
 import { useChordTrack } from '@/hooks/chord/useChordTrack';
 import { playNote } from '@/engines/toneEngine';
 import { getChordVoicing } from '@/services/ChordService';
+import { isEndingClosed } from '@/services/repeats/RepeatStructure';
 
 import './styles/ScoreCanvas.css';
 import type { UseChordTrackReturn } from '@/hooks/chord/useChordTrack';
-import { calculateStretchFactor } from '@/engines/layout';
+import { calculateRepeatHeadroom, calculateStretchFactor } from '@/engines/layout';
 import { calculateAllMeasureWidths } from '@/services/PageLayoutService';
 import type { RenderScoreOverlay, ScoreAnchor } from './ScoreOverlay';
 
@@ -93,7 +96,12 @@ interface ScoreCanvasProps {
    * (1 = 100%). Rendering ignores it; pointer-to-score mapping must divide by it.
    */
   zoom?: number;
-  playbackPosition?: { measureIndex: number | null; quant: number | null; duration: number };
+  playbackPosition?: {
+    measureIndex: number | null;
+    quant: number | null;
+    duration: number;
+    pass?: number;
+  };
   onKeySigClick?: () => void;
   onTimeSigClick?: () => void;
   onClefClick?: () => void;
@@ -248,11 +256,15 @@ const ScoreCanvas: React.FC<ScoreCanvasProps> = ({
     ? calculateChordTrackY(layout.getY.staff(0)?.top ?? CONFIG.baseY, notationTop, chordFontSize) -
       (chordFontSize ?? 20)
     : notationTop;
-  const titleY = Math.min(40, Math.min(notationTop, chordTop) - 16) + (scoreTitleOffset?.y ?? 0);
-  const contentTop =
-    showScoreTitle && score.title
-      ? Math.min(notationTop, chordTop, titleY - 30)
-      : Math.min(notationTop, chordTop);
+  const repeatHeadroom = calculateRepeatHeadroom(
+    score,
+    measureIndices ?? layout.staves[0]?.measures.map((_, index) => index) ?? [],
+    notationTop - CONFIG.baseY,
+    visibleChords ? calculateChordTextTop(0, notationTop - CONFIG.baseY, chordFontSize) : undefined
+  );
+  const marksTop = Math.min(notationTop, chordTop, CONFIG.baseY + repeatHeadroom.top);
+  const titleY = Math.min(40, marksTop - 16) + (scoreTitleOffset?.y ?? 0);
+  const contentTop = showScoreTitle && score.title ? Math.min(marksTop, titleY - 30) : marksTop;
   const scrollTop = !isPageView
     ? Math.max(0, -contentTop + 4) +
       (Number.isFinite(scrollPadding?.top) ? Math.max(0, scrollPadding!.top!) : 0)
@@ -680,16 +692,18 @@ const ScoreCanvas: React.FC<ScoreCanvasProps> = ({
     if (layout.staves.length === 0) return [];
     const firstStaff = layout.staves[0];
     return firstStaff.measures.map((measure, index) => ({
+      measureIndex: index,
       x: measure.x,
       width: measure.width,
       quant: measureTiming.starts[index],
     }));
   }, [layout.staves, measureTiming]);
 
-  // Helper to compute page-relative measure positions for a single system's chord track
+  // Helper to compute page-relative measure positions for a single system's chord track and endings
   const getSystemMeasurePositions = useCallback(
     (system: SystemLayout) =>
       system.measurePositions.map((position) => ({
+        measureIndex: position.measureIndex,
         x: position.x / pageLayout.staffScale,
         width: position.width / pageLayout.staffScale,
         quant: measureTiming.starts[position.measureIndex],
@@ -723,28 +737,30 @@ const ScoreCanvas: React.FC<ScoreCanvasProps> = ({
     duration: playbackPosition.duration,
   };
 
-  const { measure: cursorMeasure, x: cursorLocalX } = useCursorLayout(
-    layout,
-    effectivePlaybackPos,
-    isPlaying
-  );
+  const {
+    measure: cursorMeasure,
+    x: cursorLocalX,
+    startX: cursorLocalStartX,
+  } = useCursorLayout(layout, effectivePlaybackPos, isPlaying);
 
-  // Calculate absolute cursor X by combining measureOrigin + localX
-  const unifiedCursorX =
-    cursorMeasure !== null && cursorLocalX !== null
-      ? (layout.getX.measureOrigin({ measure: cursorMeasure }) ?? 0) + cursorLocalX
-      : null;
+  /** Absolute X of a position in the cursor's measure: on its page, or measureOrigin + localX. */
+  const getCursorX = (localX: number | null): number | null => {
+    if (cursorMeasure === null || localX === null) return null;
+    if (!isPageView) {
+      return (layout.getX.measureOrigin({ measure: cursorMeasure }) ?? 0) + localX;
+    }
+    const located = pageSystemByMeasure.get(cursorMeasure);
+    return located ? getPageXFromLocalX(cursorMeasure, localX, located.system) : null;
+  };
 
-  const pageCursorX =
-    isPageView && cursorMeasure !== null && cursorLocalX !== null
-      ? (() => {
-          const located = pageSystemByMeasure.get(cursorMeasure);
-          if (!located) return null;
-          return getPageXFromLocalX(cursorMeasure, cursorLocalX, located.system);
-        })()
-      : null;
-
-  const playbackCursorX = isPageView ? pageCursorX : unifiedCursorX;
+  const playbackCursorX = getCursorX(cursorLocalX);
+  useCursorJump({
+    cursorRef,
+    step: [playbackPosition.measureIndex, playbackPosition.quant, playbackPosition.pass].join(':'),
+    startX: getCursorX(cursorLocalStartX),
+    x: playbackCursorX,
+    isPlaying,
+  });
 
   // Drag to select hook
   const {
@@ -1040,6 +1056,7 @@ const ScoreCanvas: React.FC<ScoreCanvasProps> = ({
                   keySignature={keySignature}
                   timeSignature={timeSignature}
                   measures={systemMeasures}
+                  repeats={score}
                   measureIndices={systemIndices}
                   allMeasures={staff.measures}
                   staffLayout={layout.staves[staffIndex]}
@@ -1188,6 +1205,26 @@ const ScoreCanvas: React.FC<ScoreCanvasProps> = ({
     </g>
   );
 
+  /** The ending brackets over a run of measures, in staff units. */
+  const renderEndings = (positions: MeasurePosition[], y: number): React.ReactNode =>
+    score.endings?.map((ending) => {
+      const measures = positions.filter(
+        ({ measureIndex }) =>
+          ending.startMeasureIndex <= measureIndex && measureIndex <= ending.endMeasureIndex
+      );
+      return (
+        measures.length > 0 && (
+          <Ending
+            key={ending.startMeasureIndex}
+            ending={ending}
+            measures={measures}
+            y={y}
+            isClosed={isEndingClosed(score, ending)}
+          />
+        )
+      );
+    });
+
   const canvas = (
     <div
       ref={containerRef}
@@ -1268,6 +1305,22 @@ const ScoreCanvas: React.FC<ScoreCanvasProps> = ({
 
                 {/* Systems on this page */}
                 {page.systems.map((system) => renderSystem(system, page.index))}
+
+                {/* Ending brackets, per system: a bracket that a break cuts runs on to the edge. */}
+                {page.systems.map(
+                  (system) =>
+                    system.endingY !== undefined && (
+                      <g
+                        key={`endings-system-${system.index}`}
+                        transform={`translate(0, ${system.y}) scale(${pageLayout.staffScale})`}
+                      >
+                        {renderEndings(
+                          getSystemMeasurePositions(system),
+                          system.endingY / pageLayout.staffScale
+                        )}
+                      </g>
+                    )
+                )}
 
                 {/* Chord tracks are rendered per system so wrapped systems keep local Y positioning. */}
                 {page.systems.map((system) => (
@@ -1415,6 +1468,7 @@ const ScoreCanvas: React.FC<ScoreCanvasProps> = ({
                 {/* Playback cursor - only on page containing current position */}
                 {cursorPageIndex === page.index && playbackCursorX !== null && (
                   <g
+                    ref={cursorRef}
                     className="riff-PlaybackCursor"
                     data-testid="playback-cursor"
                     style={{
@@ -1618,6 +1672,7 @@ const ScoreCanvas: React.FC<ScoreCanvasProps> = ({
                       ? measureIndices.map((index) => staff.measures[index]).filter(Boolean)
                       : staff.measures
                   }
+                  repeats={score}
                   measureIndices={measureIndices}
                   allMeasures={staff.measures}
                   isLastSystem={
@@ -1642,6 +1697,14 @@ const ScoreCanvas: React.FC<ScoreCanvasProps> = ({
                 />
               );
             })}
+
+            {repeatHeadroom.endingY !== undefined &&
+              renderEndings(
+                measurePositions.filter(
+                  ({ measureIndex }) => !measureIndices || measureIndices.includes(measureIndex)
+                ),
+                CONFIG.baseY + repeatHeadroom.endingY
+              )}
 
             {/* Chord Track */}
             <ChordTrack
@@ -1767,13 +1830,13 @@ const ScoreCanvas: React.FC<ScoreCanvasProps> = ({
             />
 
             {/* Playback cursor */}
-            {unifiedCursorX !== null && (
+            {playbackCursorX !== null && (
               <g
                 ref={cursorRef}
                 className="riff-PlaybackCursor"
                 data-testid="playback-cursor"
                 style={{
-                  transform: `translateX(${unifiedCursorX}px)`,
+                  transform: `translateX(${playbackCursorX}px)`,
                   transition: `transform ${playbackPosition.duration || 0.1}s linear`,
                   pointerEvents: 'none',
                   opacity:

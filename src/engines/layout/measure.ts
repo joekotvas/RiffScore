@@ -9,7 +9,7 @@
 import { CONFIG } from '@/config';
 import { getNoteDuration } from '@/utils/core';
 import { NOTE_SPACING_BASE_UNIT, WHOLE_REST_WIDTH, LAYOUT } from '@/constants';
-import { ScoreEvent, MeasureLayout, HitZone, Note, ChordLayout } from './types';
+import { ScoreEvent, MeasureLayout, MeasureInsets, HitZone, Note, ChordLayout } from './types';
 import { getNoteWidth, calculateChordLayout } from './positioning';
 import { beamedEventIds } from './beaming';
 import { inkAdvance, collisionAdvance } from './ink';
@@ -36,6 +36,9 @@ const HIT_RADIUS = LAYOUT.HIT_ZONE_RADIUS;
 
 /** Padding added before noteheads when accidentals are present */
 const ACCIDENTAL_PADDING = LAYOUT.ACCIDENTAL_PADDING;
+
+/** A measure with nothing on its bar lines but the plain line. */
+const NO_INSETS: MeasureInsets = { start: 0, end: 0 };
 
 // --- STRETCH FACTOR CALCULATION ---
 
@@ -223,13 +226,19 @@ export const getEventMetrics = (
 
 /**
  * Post-processes the events to apply special centering rules.
+ *
+ * @param insets - Room the signs on the bar lines take: the rest is centered between them
  */
-export const applyMeasureCentering = (events: ScoreEvent[], measureWidth: number): ScoreEvent[] => {
+export const applyMeasureCentering = (
+  events: ScoreEvent[],
+  measureWidth: number,
+  insets: MeasureInsets = NO_INSETS
+): ScoreEvent[] => {
   // A measure whose sole event is a whole rest is a whole-bar rest — center it (engraving
   // convention). Covers both the auto placeholder and an explicitly-authored whole rest.
   const sole = events.length === 1 ? events[0] : null;
   if (sole && sole.isRest && sole.duration === 'whole' && !sole.dotted) {
-    const x = measureWidth / 2 - WHOLE_REST_WIDTH / 2;
+    const x = (measureWidth + insets.start - insets.end) / 2 - WHOLE_REST_WIDTH / 2;
     return [{ ...sole, x }];
   }
 
@@ -244,9 +253,9 @@ export const applyMeasureCentering = (events: ScoreEvent[], measureWidth: number
  *
  * @returns Complete MeasureLayout for an empty measure
  */
-const createEmptyMeasureLayout = (): MeasureLayout => {
+const createEmptyMeasureLayout = (insets: MeasureInsets): MeasureLayout => {
   const width = getNoteWidth('whole', false);
-  const x = CONFIG.measurePaddingLeft;
+  const x = CONFIG.measurePaddingLeft + insets.start;
 
   const emptyChordLayout: ChordLayout = {
     sortedNotes: [],
@@ -257,10 +266,7 @@ const createEmptyMeasureLayout = (): MeasureLayout => {
     maxY: 0,
   };
 
-  const totalWidth = Math.max(
-    x + width,
-    width + CONFIG.measurePaddingLeft + CONFIG.measurePaddingRight
-  );
+  const totalWidth = x + width + CONFIG.measurePaddingRight + insets.end;
 
   const processedEvents: ScoreEvent[] = [
     {
@@ -276,10 +282,10 @@ const createEmptyMeasureLayout = (): MeasureLayout => {
   ];
 
   return {
-    hitZones: [{ startX: CONFIG.measurePaddingLeft, endX: x + width, index: 0, type: 'APPEND' }],
+    hitZones: [{ startX: x, endX: x + width, index: 0, type: 'APPEND' }],
     eventPositions: {},
     totalWidth,
-    processedEvents: applyMeasureCentering(processedEvents, totalWidth),
+    processedEvents: applyMeasureCentering(processedEvents, totalWidth, insets),
   };
 };
 
@@ -499,6 +505,7 @@ const processTupletGroup = (
  * @param isPickup - Whether this is a pickup measure
  * @param forcedEventPositions - Pre-computed event positions (for sync)
  * @param stretchFactor - Multiplier for justified systems (1.0 = no stretch)
+ * @param insets - Room taken inside the bar lines by repeat signs (unstretched)
  */
 export const calculateMeasureLayout = (
   events: ScoreEvent[],
@@ -510,11 +517,12 @@ export const calculateMeasureLayout = (
   keySignature: string = 'C',
   tieStops?: ReadonlySet<string>,
   timeSignature: string = '4/4',
-  stemDirection?: 'up' | 'down'
+  stemDirection?: 'up' | 'down',
+  insets: MeasureInsets = NO_INSETS
 ): MeasureLayout => {
   // 1. Handle Empty Measure
   if (events.length === 0) {
-    return createEmptyMeasureLayout();
+    return createEmptyMeasureLayout(insets);
   }
 
   // Resolve, once per measure, which accidental glyph the renderer will draw for
@@ -531,11 +539,11 @@ export const calculateMeasureLayout = (
   const processedEvents: ScoreEvent[] = [];
   const processedIndices = new Set<number>();
 
-  let currentX = CONFIG.measurePaddingLeft;
+  let currentX = CONFIG.measurePaddingLeft + insets.start;
   let currentQuant = 0;
 
   // Initial Insert Zone
-  hitZones.push({ startX: 0, endX: CONFIG.measurePaddingLeft, index: 0, type: 'INSERT' });
+  hitZones.push({ startX: 0, endX: currentX, index: 0, type: 'INSERT' });
 
   // 3. Process Events
   events.forEach((event, index) => {
@@ -603,7 +611,8 @@ export const calculateMeasureLayout = (
   const minDuration = isPickup ? 'quarter' : 'whole';
   const minWidth =
     getNoteWidth(minDuration, false) + CONFIG.measurePaddingLeft + CONFIG.measurePaddingRight;
-  const naturalWidth = Math.max(currentX + CONFIG.measurePaddingRight, minWidth);
+  const naturalWidth =
+    Math.max(currentX + CONFIG.measurePaddingRight, minWidth + insets.start) + insets.end;
 
   // 5b. Whole-bar rest centering. A measure whose ONLY event is a whole rest is a whole-bar
   // rest, which engraving convention centers horizontally (Behind Bars) — matching the
@@ -611,7 +620,7 @@ export const calculateMeasureLayout = (
   // the centered glyph still selects the rest.
   const lone = events.length === 1 ? processedEvents[0] : undefined;
   if (lone && lone.isRest && lone.duration === 'whole' && !lone.dotted) {
-    const centeredX = naturalWidth / 2 - WHOLE_REST_WIDTH / 2;
+    const centeredX = (naturalWidth + insets.start - insets.end) / 2 - WHOLE_REST_WIDTH / 2;
     const delta = centeredX - (lone.x ?? CONFIG.measurePaddingLeft);
     lone.x = centeredX;
     if (lone.id in eventPositions) eventPositions[lone.id] += delta;

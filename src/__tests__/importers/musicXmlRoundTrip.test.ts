@@ -6,23 +6,25 @@
  * spelling, accidental glyphs and display policies, written values, dots, ties, tuplets, rests,
  * bar padding, pickups, grand staves and chord anchors at once. A structural projection then pins
  * the fields the XML does not spell out the same way (clefs, pickup flags, chord anchors,
- * metadata) and guards against a vacuous string match.
+ * metadata, repeats) and guards against a vacuous string match.
  *
  * One deliberate normalization: a bar holding nothing but a whole-bar rest imports as the model's
  * empty bar (the exporter writes both as `<rest measure="yes"/>`), so the original is normalized
- * the same way before it is exported for comparison.
+ * the same way before it is exported for comparison. A short bar of rest keeps one on the top
+ * staff, since an empty bar has the length of the meter.
  */
 
 import { Note } from 'tonal';
 import { MELODIES } from '@/data/melodies';
 import { generateMusicXML } from '@/exporters/musicXmlExporter';
-import { padMeasureForExport } from '@/exporters/exportNormalize';
+import { exportBarEvents } from '@/exporters/exportNormalize';
+import { getBarLengths } from '@/services/MeasureTiming';
 import { parseMusicXML } from '@/importers/musicXmlImporter';
 import type { Measure, Score } from '@/types';
-import { ev, score, tuplet } from '../helpers/roundTripFixtures';
+import { ev, repeatScores, score, shortBarScores, tuplet } from '../helpers/roundTripFixtures';
 import { migrateScore } from '@/types';
-import { getMeasureCapacity } from '@/constants';
 import { sumQuants } from '@/utils/tuplet';
+import { getMeasureTiming } from '@/services/MeasureTiming';
 import { quantizeChordAnchor } from '@/services/chord/ChordQuants';
 import { resolveScoreMetadata } from '@/services/MetadataService';
 
@@ -35,25 +37,27 @@ import { resolveScoreMetadata } from '@/services/MetadataService';
  * holding only a whole-bar rest (with no chord symbol) is the model's empty bar.
  */
 const normalize = (s: Score): Score => {
-  const capacity = getMeasureCapacity(s.timeSignature);
   const chordBars = new Set((s.chordTrack ?? []).map((c) => c.measure));
-  const pickupSpan = s.staves[0]?.measures[0]?.isPickup
-    ? sumQuants(s.staves[0].measures[0].events).quants
-    : null;
+  const bars = getBarLengths(s);
+  const barEvents = exportBarEvents(s);
+  const isShortRest = (i: number): boolean =>
+    i > 0 &&
+    bars[i].isShort &&
+    s.staves.every((st) => st.measures[i].events.every((e) => e.isRest));
   return {
     ...s,
-    staves: s.staves.map((st) => ({
+    staves: s.staves.map((st, staffIndex) => ({
       ...st,
       measures: st.measures.map((m, i): Measure => {
-        const events = padMeasureForExport(m, capacity);
+        const events = barEvents(m, i);
         const [only] = events;
-        const span = i === 0 && pickupSpan ? pickupSpan : capacity;
         const wholeBarRest =
           events.length === 1 &&
           !!only.isRest &&
           !only.tuplet &&
           !chordBars.has(i) &&
-          sumQuants(events).quants === span;
+          !(staffIndex === 0 && isShortRest(i)) &&
+          sumQuants(events).quants === bars[i].span;
         return { ...m, events: wholeBarRest ? [] : events };
       }),
     })),
@@ -66,6 +70,7 @@ const project = (s: Score) => ({
   timeSignature: s.timeSignature,
   keySignature: s.keySignature,
   bpm: s.bpm,
+  barLengths: getMeasureTiming(s, true).spans,
   staves: s.staves.map((st) => ({
     clef: st.clef,
     bars: st.measures.length,
@@ -94,6 +99,8 @@ const project = (s: Score) => ({
   chords: (s.chordTrack ?? [])
     .map((c) => ({ measure: c.measure, quant: quantizeChordAnchor(c.quant), symbol: c.symbol }))
     .sort((a, b) => a.measure - b.measure || a.quant - b.quant),
+  repeatSigns: s.repeatSigns,
+  endings: s.endings,
 });
 
 const roundTrip = (original: Score) => {
@@ -115,6 +122,8 @@ const roundTrip = (original: Score) => {
 // ---------------------------------------------------------------------------
 
 const fixtures: Record<string, Score> = {
+  ...shortBarScores,
+  ...repeatScores,
   'accidentals in G major with cancellation and octave-specific memory': score(
     { keySignature: 'G' },
     {

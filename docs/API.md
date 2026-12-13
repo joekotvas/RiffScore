@@ -173,7 +173,27 @@ A value entered where it does not fit the bar is split at the barline and tied, 
 | `setKeySignature` | `setKeySignature(key)` | ✅ | Change key signature. |
 | `setTimeSignature` | `setTimeSignature(sig)` | ✅ | Change time signature. |
 | `setMeasurePickup` | `setMeasurePickup(isPickup)` | ✅ | Toggle pickup measure. |
+| `setRepeatSign` | `setRepeatSign(type, measureIndex?, times?)` | ✅ | Put a `'start'` (`\|:`) or `'end'` (`:\|`) repeat sign on a measure, or change the play count of the one there. See [Repeats and endings](#repeats-and-endings). |
+| `removeRepeatSign` | `removeRepeatSign(type, measureIndex?)` | ✅ | Take a repeat sign off a measure. |
+| `setEnding` | `setEnding(numbers, startMeasureIndex?, endMeasureIndex?)` | ✅ | Put an ending (volta) bracket over a run of measures, in place of any it overlaps. |
+| `removeEnding` | `removeEnding(measureIndex?)` | ✅ | Remove the ending that covers a measure. |
 | `replaceMeasures` | `replaceMeasures({ staffIndex, measureIndex, measures, baseRevision? })` | ✅ | Replace whole measures on one staff as one undoable step, or refuse and change nothing. See [Replacing measures](#replacing-measures). |
+
+### Repeats and endings
+
+```javascript
+// |: 0 1 2 |1., 2. 3 :| 3 times |3. 4 |
+api.setRepeatSign('start', 0);
+api.setRepeatSign('end', 3, 3); // played three times in all
+api.setEnding([1, 2], 3);
+api.setEnding([3], 4);
+```
+
+Measure indices are zero-based and inclusive. Without one, the methods act on the selected measures: a start repeat goes on the first of them, an end repeat on the last, and an ending covers them all. An end repeat with no start before it goes back to the measure after the previous end repeat, or to the beginning.
+
+The play count is a whole number from 2 to 99, and so are the numbers of an ending from 1 up; anything else is refused with `INVALID_REPEAT`. A measure that does not exist is refused with `INVALID_MEASURE_INDEX`. A call that would change nothing succeeds without adding an undo step.
+
+Signs and endings stay on their music when measures are added or removed, and when a new time signature re-bars the score.
 
 ### Replacing measures
 
@@ -259,11 +279,13 @@ Musical problems in a well-formed score are a different matter. An over-full bar
 | `pause` | `pause()` | ✅ | Pause (retains position). |
 | `stop` | `stop()` | ✅ | Stop and reset to beginning. |
 | `seek` | `seek(measureIndex, quant?)` | ✅ | Pause and position the transport; chain `play()` to resume. |
-| `getPlaybackState` | `getPlaybackState()` | ✅ | Synchronous `{ isPlaying, measureIndex, quant, duration }` snapshot. |
+| `getPlaybackState` | `getPlaybackState()` | ✅ | Synchronous `{ isPlaying, measureIndex, quant, duration, pass }` snapshot. |
 | `rewind` | `rewind(measureNum?)` | ✅ | Jump playback position. |
 | `setInstrument` | `setInstrument(instrumentId)` | ✅ | `'bright'`, `'mellow'`, `'organ'`, `'piano'`. |
 
 API playback, toolbar controls and `renderControls` use one per-view transport and instrument. `play()` resumes; `play(measure)` starts at quant zero in that measure. Indices are zero-based and quants use 64 per whole note. Negative/nonfinite positions fail softly with `INVALID_PLAYBACK_POSITION`. Call playback from a user gesture to unlock browser audio.
+
+Repeats and endings are played out. Positions name measures as they are written, and `pass` says which time through a repeated section is sounding, counted from 1. `play()` resumes on the pass that was paused; `play(measure)` and `seek(measure)` mean the first time the measure is played.
 
 `api.on('playback', listener)` emits `PlaybackState` updates; its returned function unsubscribes. Positions can be `null` when no cursor is active, and `duration` is seconds until the next onset. These are musical onset/transport updates, not a continuous audio-clock stream. A seek pauses and updates synchronous queries immediately; React subscriptions publish after rendering.
 

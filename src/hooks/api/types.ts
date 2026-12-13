@@ -1,5 +1,6 @@
 import React from 'react';
 import { Score, Selection, RiffScoreConfig } from '@/types';
+import type { PlaybackState } from '@/api.types';
 import { Command } from '@/commands/types';
 import { SelectionEngine } from '@/engines/SelectionEngine';
 import { ScoreHistoryGroup, ScoreToolsGroup } from '@/hooks/score/types';
@@ -50,13 +51,13 @@ export interface APIContext {
 
   /** Playback controls (from usePlayback hook) */
   playback?: {
-    playScore: (measureIndex?: number, quant?: number) => Promise<void>;
+    playScore: (measureIndex?: number, quant?: number, pass?: number) => Promise<void>;
     stopPlayback: () => void;
     pausePlayback: () => void;
     isPlaying: boolean;
     getIsPlaying?: () => boolean;
-    getPosition?: () => { measureIndex: number | null; quant: number | null; duration: number };
-    playbackPosition?: { measureIndex: number | null; quant: number | null };
+    getPosition?: () => Omit<PlaybackState, 'isPlaying'>;
+    playbackPosition?: { measureIndex: number | null; quant: number | null; pass?: number };
     seekPlayback?: (measureIndex: number, quant?: number) => void;
     setInstrument?: (instrument: import('@/engines/toneEngine').InstrumentType) => void;
   };

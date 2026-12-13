@@ -580,7 +580,11 @@ const ScoreEditorBody = ({
           play: async () => {
             if (!interactive || !enablePlayback) return;
             const position = playback.getPosition();
-            await playback.playScore(position.measureIndex ?? 0, position.quant ?? 0);
+            await playback.playScore(
+              position.measureIndex ?? 0,
+              position.quant ?? 0,
+              position.pass
+            );
           },
           pause: playback.pausePlayback,
           stop: playback.stopPlayback,

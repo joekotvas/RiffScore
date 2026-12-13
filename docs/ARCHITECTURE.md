@@ -129,7 +129,7 @@ riffscore/
 │   │   │   ├── TieIcon.tsx
 │   │   │   └── semiBreve.svg
 │   │   │
-│   │   ├── Canvas/           # SVG rendering (17 files)
+│   │   ├── Canvas/           # SVG rendering (18 files)
 │   │   │   ├── ScoreCanvas.tsx
 │   │   │   ├── ScoreHeader.tsx
 │   │   │   ├── Staff.tsx
@@ -142,6 +142,7 @@ riffscore/
 │   │   │   ├── Beam.tsx
 │   │   │   ├── Tie.tsx
 │   │   │   ├── TupletBracket.tsx
+│   │   │   ├── Ending.tsx     # Ending brackets
 │   │   │   ├── GhostPreview.tsx
 │   │   │   └── ChordTrack/    # Chord symbol display & editing
 │   │   │       ├── ChordTrack.tsx
@@ -173,6 +174,7 @@ riffscore/
 │   │       ├── AccidentalControls.tsx
 │   │       ├── TupletControls.tsx
 │   │       ├── MeasureControls.tsx
+│   │       ├── RepeatControls.tsx
 │   │       ├── MelodyLibrary.tsx
 │   │       └── Menus/
 │   │           ├── DropdownOverlay.tsx
@@ -184,6 +186,7 @@ riffscore/
 │   │   ├── MusicService.ts   # TonalJS wrapper
 │   │   ├── TimelineService.ts# Playback timing
 │   │   ├── ChordService.ts   # Chord service barrel
+│   │   ├── repeats/          # Repeat structure and played order
 │   │   └── chord/            # Chord sub-services (9 files)
 │   │       ├── index.ts      # Re-exports
 │   │       ├── types.ts      # ChordParseResult, ChordComponents
@@ -200,13 +203,14 @@ riffscore/
 │   │   ├── SelectionEngine.ts# Selection command dispatch
 │   │   ├── toneEngine.ts     # Audio (Tone.js)
 │   │   ├── midiEngine.ts     # MIDI input
-│   │   └── layout/           # Layout calculation (8 files)
+│   │   └── layout/           # Layout calculation (9 files)
 │   │       ├── index.ts      # Re-exports
 │   │       ├── types.ts      # Layout types
 │   │       ├── positioning.ts# Pitch → Y
 │   │       ├── measure.ts    # Event positions, hit zones
 │   │       ├── beaming.ts    # Beam groups
 │   │       ├── tuplets.ts    # Tuplet brackets
+│   │       ├── repeats.ts    # Room and height of repeat signs and endings
 │   │       ├── stems.ts      # Stem lengths
 │   │       └── system.ts     # Multi-staff sync
 │
@@ -219,6 +223,7 @@ riffscore/
 │   │   ├── DeleteNoteCommand.ts
 │   │   ├── LoadScoreCommand.ts
 │   │   ├── MeasureCommands.ts
+│   │   ├── RepeatCommands.ts
 │   │   ├── RemoveTupletCommand.ts
 │   │   ├── SetClefCommand.ts
 │   │   ├── SetGrandStaffCommand.ts
@@ -299,6 +304,7 @@ riffscore/
 │   │   ├── useSamplerStatus.ts
 │   │   ├── useTitleEditor.ts
 │   │   ├── useTupletActions.ts
+│   │   ├── useRepeatActions.ts
 │   │   ├── useAccidentalContext.ts
 │   │   └── chord/            # Chord track hooks
 │   │       ├── index.ts
@@ -313,7 +319,8 @@ riffscore/
 │   │   ├── index.ts          # importScoreText / importScoreData entry points (ABC, MusicXML, JSON)
 │   │   ├── abcImporter.ts    # ABC 2.1-subset parser
 │   │   ├── musicXmlImporter.ts # Partwise/timewise MusicXML reader
-│   │   ├── importUtils.ts    # Shared fractions, warnings, quant decomposition, pickup rule
+│   │   ├── importUtils.ts    # Shared fractions, warnings, quant decomposition, short bars
+│   │   ├── repeatTrack.ts    # Repeat signs and endings, bar line by bar line
 │   │   ├── xml.ts            # Minimal XML parser
 │   │   ├── mxl.ts            # .mxl (zip) container reader
 │   │   └── inflate.ts        # DEFLATE decoder
@@ -695,6 +702,7 @@ flowchart TD
 | `useMeasureActions` | Add/delete measures |
 | `useModifiers` | Duration, accidentals, ties |
 | `useTupletActions` | Tuplet creation/removal |
+| `useRepeatActions` | Repeat signs and endings on the selected measures |
 | `useKeyboardShortcuts` | Global keyboard handler |
 | `useScoreInteraction` | Drag/pitch operations |
 | `useMeasureInteraction` | Hit zone detection |
@@ -763,6 +771,7 @@ flowchart TD
 | `DeleteNoteCommand` | Remove note from chord |
 | `LoadScoreCommand` | Load complete score |
 | `MeasureCommands` | Add/delete measures |
+| `RepeatCommands` | Set/remove repeat signs and endings |
 | `RemoveTupletCommand` | Remove tuplet grouping |
 | `SetGrandStaffCommand` | Switch to grand staff |
 | `SetSingleStaffCommand` | Switch to single staff |

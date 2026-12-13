@@ -13,6 +13,7 @@ import { validateMeasure, validateScore } from '@/utils/validation';
 import { ApplyTupletCommand } from '@/commands/TupletCommands';
 import { createDefaultScore, Measure, ScoreEvent } from '@/types';
 import { visualFixtures } from '@/__tests__/fixtures/visual';
+import { end, ending, scoreWithRepeats, start } from '../fixtures/repeats';
 
 const ev = (id: string, duration: string, dotted = false): ScoreEvent => ({
   id,
@@ -128,6 +129,26 @@ describe('validateScore (#242)', () => {
     expect(result.valid).toBe(false);
     expect(result.errors[0]).toMatchObject({ staffIndex: 0, measureIndex: 0 });
     expect(result.errors[0].reason).toContain('overfull');
+  });
+
+  it('flags repeat signs and endings past the last measure', () => {
+    const score = scoreWithRepeats(2, [start(1), end(2)], [ending([1], 1, 2)]);
+    expect(validateScore(score).errors).toEqual([
+      { staffIndex: 0, measureIndex: 2, reason: 'end repeat past the last measure' },
+      { staffIndex: 0, measureIndex: 2, reason: 'ending reaches past the last measure' },
+    ]);
+  });
+
+  it('flags endings that overlap, in any order', () => {
+    const score = scoreWithRepeats(3, [end(1)], [ending([2], 1, 2), ending([1], 0, 1)]);
+    expect(validateScore(score).errors).toEqual([
+      { staffIndex: 0, measureIndex: 1, reason: 'ending overlaps the one before it' },
+    ]);
+  });
+
+  it('passes a score with sound repeats', () => {
+    const score = scoreWithRepeats(3, [start(0), end(1)], [ending([1], 1), ending([2], 2)]);
+    expect(validateScore(score).valid).toBe(true);
   });
 
   it('flags grand-staff measure-count mismatch (parity)', () => {

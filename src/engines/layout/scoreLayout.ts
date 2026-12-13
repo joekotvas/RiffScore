@@ -24,7 +24,9 @@ import {
   calculateBeamingGroups,
   calculateSystemLayout,
   getNoteWidth,
+  getRepeatInsets,
 } from '@/engines/layout';
+import type { RepeatStructure } from '@/services/repeats/RepeatStructure';
 import { calculateTupletBrackets } from '@/engines/layout/tuplets';
 import { collectTieStops } from '@/utils/ties';
 import {
@@ -32,6 +34,7 @@ import {
   StaffLayout,
   MeasureLayoutV2,
   MeasureLayout,
+  MeasureInsets,
   BeamGroup,
   TupletBracketGroup,
   EventLayout,
@@ -43,10 +46,12 @@ import {
 
 /**
  * Calculates the synchronized widths for every measure column across the system.
- * Returns an array of widths and an array of forced positioning maps.
+ * Returns an array of widths, an array of forced positioning maps and an array of the room
+ * taken by repeat signs inside each column.
  */
 const calculateSystemMetrics = (
   staves: Staff[],
+  repeats: RepeatStructure,
   keySignature: string = 'C',
   timeSignature: string = '4/4',
   eventWidths?: ReadonlyMap<string, number>
@@ -55,8 +60,11 @@ const calculateSystemMetrics = (
   const maxMeasures = Math.max(...staves.map((s) => s.measures.length));
   const widths: number[] = [];
   const forcedPositions: Record<number, number>[] = [];
+  const insets: MeasureInsets[] = [];
 
   for (let i = 0; i < maxMeasures; i++) {
+    insets[i] = getRepeatInsets(repeats, i);
+
     // Each measure carries its staff's clef so the synchronizer can tell which side a flagged
     // note's flag falls on (the ink bound differs between up- and down-stems).
     const measuresAtIndices = staves
@@ -81,7 +89,8 @@ const calculateSystemMetrics = (
       keySignature,
       tieStopsPerStaff,
       timeSignature,
-      eventWidths
+      eventWidths,
+      insets[i]
     );
     const maxX = Math.max(...Object.values(currentForcedPositions));
 
@@ -91,11 +100,12 @@ const calculateSystemMetrics = (
     const minWidth =
       getNoteWidth(minDuration, false) + CONFIG.measurePaddingLeft + CONFIG.measurePaddingRight;
 
-    widths[i] = Math.max(maxX + CONFIG.measurePaddingRight, minWidth);
+    widths[i] =
+      Math.max(maxX + CONFIG.measurePaddingRight, minWidth + insets[i].start) + insets[i].end;
     forcedPositions[i] = currentForcedPositions;
   }
 
-  return { widths, forcedPositions };
+  return { widths, forcedPositions, insets };
 };
 
 /**
@@ -113,6 +123,7 @@ export const calculateSynchronizedMeasureWidths = (
   const keySignature = score.keySignature || score.staves[0].keySignature || 'C';
   return calculateSystemMetrics(
     score.staves,
+    score,
     keySignature,
     score.timeSignature || '4/4',
     eventWidths
@@ -233,6 +244,7 @@ const buildMeasureGeometries = (
   keySignature: string,
   timeSignature: string,
   forcedPositions: Record<number, number>[],
+  insets: MeasureInsets[],
   stretchFor: (measureIndex: number) => number = () => 1.0,
   stemDirection?: 'up' | 'down'
 ): MeasureGeometry[][] =>
@@ -250,7 +262,8 @@ const buildMeasureGeometries = (
         keySignature,
         tieStops,
         timeSignature,
-        stemDirection
+        stemDirection,
+        insets[measureIdx]
       );
       const beamGroups = calculateBeamingGroups(
         measure.events,
@@ -289,8 +302,9 @@ export const calculateMeasureExtents = (
   if (!score.staves || score.staves.length === 0) return [];
   const keySignature = score.keySignature || score.staves[0].keySignature || 'C';
   const timeSignature = score.timeSignature || '4/4';
-  const { forcedPositions } = calculateSystemMetrics(
+  const { forcedPositions, insets } = calculateSystemMetrics(
     score.staves,
+    score,
     keySignature,
     timeSignature,
     eventWidths
@@ -300,6 +314,7 @@ export const calculateMeasureExtents = (
     keySignature,
     timeSignature,
     forcedPositions,
+    insets,
     stretchFor
   ).map((measures) => measures.map((m) => m.extent));
 };
@@ -371,13 +386,17 @@ export const calculateScoreLayout = (
   const scoreTimeSignature = score.timeSignature || '4/4';
 
   // 1. Calculate System Metrics (Grand Staff Logic)
-  const { widths: synchronizedWidths, forcedPositions: synchronizedForcedPositions } =
-    calculateSystemMetrics(
-      score.staves,
-      scoreKeySignature,
-      scoreTimeSignature,
-      options.eventWidths
-    );
+  const {
+    widths: synchronizedWidths,
+    forcedPositions: synchronizedForcedPositions,
+    insets: measureInsets,
+  } = calculateSystemMetrics(
+    score.staves,
+    score,
+    scoreKeySignature,
+    scoreTimeSignature,
+    options.eventWidths
+  );
 
   // Compact embeds can spread the music across their host without enlarging glyphs.
   const naturalWidth = synchronizedWidths.reduce(
@@ -397,6 +416,7 @@ export const calculateScoreLayout = (
     scoreKeySignature,
     scoreTimeSignature,
     synchronizedForcedPositions,
+    measureInsets,
     () => stretch,
     stemDirection
   );
@@ -444,6 +464,7 @@ export const calculateScoreLayout = (
         syncedEventPositions: Object.fromEntries(
           Object.entries(forcedPos).map(([quant, x]) => [quant, x * stretch])
         ),
+        insets: measureInsets[measureIdx],
         beamGroups,
         tupletGroups,
         legacyLayout: relativeLayout,
@@ -526,11 +547,10 @@ export const calculateScoreLayout = (
     // Stage 2: Interpolation fallback
     // Calculate relative X within the measure based on quant proportion
     const proportion = quant / Math.max(1, measureTiming.spans[measure]);
-    // Use measure width minus padding for content area
-    return (
-      CONFIG.measurePaddingLeft +
-      proportion * (measureLayout.width - CONFIG.measurePaddingLeft - CONFIG.measurePaddingRight)
-    );
+    // Use measure width minus padding (and the room of repeat signs) for content area
+    const left = CONFIG.measurePaddingLeft + measureInsets[measure].start * stretch;
+    const right = CONFIG.measurePaddingRight + measureInsets[measure].end * stretch;
+    return left + proportion * (measureLayout.width - left - right);
   };
 
   // Combine into callable with measureOrigin property

@@ -125,7 +125,7 @@ tempi are ignored (warning); without any, the default is 120.
 | `<pitch>` step / alter / octave | The pitch spelling, e.g. `<step>B</step><alter>-1</alter><octave>3</octave>` → `Bb3`. Microtonal alters are rounded, alters beyond ±2 clamped (warnings). |
 | `<type>` + `<dot/>` | The written value (`whole` … `64th`, one dot). Values the model lacks — double dots, `breve`, `128th` and shorter — become tied notes on the 64th grid (a `128th` rounds up, warning). |
 | `<duration>` only | Read in divisions and broken into (tied) notes. When a `<type>` and its `<duration>` disagree with no tuplet ratio to explain it, the duration wins (warning) so the bar's timeline holds. |
-| `<rest/>` | A rest. A bar holding nothing but `<rest measure="yes"/>` (or a lone whole rest, or a lone rest spanning the bar) becomes the model's **empty bar** — unless a chord symbol anchors in it, when the rest stays explicit to carry it. |
+| `<rest/>` | A rest. A bar holding nothing but `<rest measure="yes"/>` (or a lone whole rest, or a lone rest spanning the bar) becomes the model's **empty bar** — unless a chord symbol anchors in it, when the rest stays explicit to carry it, or the bar is a short one in which every staff rests, when the rest is what says how long it lasts. |
 | `<chord/>` | Joins the note to the preceding one; the first note's value is the chord's. |
 | `<tie type="start"/>`, `<notations><tied type="start"/>` | `tied: true`, also across the bar line. A tie with no same-pitch note to reach is dropped (warning). |
 | `<accidental>` | The **visible glyph**, kept as the note's display policy (#236): a glyph the engraving rules would omit anyway → `accidentalDisplay: 'show'`; `parentheses="yes"` → `'courtesy'`; otherwise the rules decide (`'auto'`). A missing `<accidental>` never hides a glyph the rules require. |
@@ -136,14 +136,27 @@ tempi are ignored (warning); without any, the default is 120.
 | `<unpitched>` | A rest (warning). |
 | `<stem>`, `<beam>`, `<notehead>`, `<staff-details>`, `print-object`, positions | Ignored silently — layout is recomputed. |
 
-**Pickups.** When every staff's first bar is under-full (or empty) and more music follows, it is
-imported as a pickup (`isPickup`) on every staff — whether the file marks it `implicit="yes"`
-or not, though a first bar that holds nothing but rests is a pickup only when the file does.
+**Short bars.** A bar with music in it that every staff leaves under-full (or empty) is short on
+purpose: the pickup, a bar that a repeat sign cuts in two, a last bar that gives back the length of
+the pickup. It is marked (`isPickup`) on every staff, whether the file says `implicit="yes"` or
+not, and is played and exported at the length of its music. An empty first bar is a pickup only
+when the file says so, and a score of a single bar has no short bars. The exporter numbers the
+pickup 0; the second part of a cut bar is not counted (`number="X1" implicit="yes"`), as in the
+MusicXML documentation of `implicit`.
 
-**Bar fullness.** Under-full bars are valid (the editor renders the remainder as an implicit
-rest). Over-full bars — a meter change the model cannot hold, a tuplet without its ratio — import
-as written and are reported (`Bar 3 holds more than a full bar (72/64 quants)`, the first eight
-individually and the rest as a count) so they can be fixed in the editor.
+**Bar fullness.** Over-full bars — a meter change the model cannot hold, a tuplet without its
+ratio — import as written and are reported (`Bar 3 holds more than a full bar (72/64 quants)`, the
+first eight individually and the rest as a count) so they can be fixed in the editor.
+
+**Repeats and endings.** `<repeat direction="forward">` and `direction="backward"` become repeat
+signs (`repeatSigns`), `times` included when it is above 2 (99 at most; `times="1"` is no repeat),
+and `<ending>` brackets become `endings`. The numbers come from the `number` attribute, or from the
+printed text when the attribute has none. A sign belongs to the bar it opens or closes, whichever
+bar line carries it, and one that several parts write counts once. An ending without a right end
+stops before the next ending or with the music. A bracket without a readable number or without a
+bar, or one that overlaps another, is left out (warning), as is a repeat in the middle of a bar.
+The exporter writes the same bar lines: `light-heavy` and `heavy-light` for the signs, and
+`type="discontinue"` for an ending that the music runs out of.
 
 ---
 
@@ -182,7 +195,7 @@ category with the bar it first occurred in and an occurrence count:
 
 | Construct | Behaviour |
 | :--- | :--- |
-| Repeats (`<repeat>`), endings (`<ending>`), segno / coda / D.C. / D.S. (`<sound dacapo …>`) | The music is imported once, in order (the model has no repeats yet, #28). |
+| Segno / coda / D.C. / D.S. (`<sound dacapo …>`) | Ignored; repeats and endings are read without them. |
 | Extra voices on a staff | Only the first voice is kept. |
 | Key, meter, clef and tempo changes after the first | The first one stays (see [§5](#5-attributes)). |
 | Slurs `<slur>` | Ignored. |
@@ -231,11 +244,14 @@ Bar 17 holds more than a full bar (80/64 quants)
 
 - **Exporter round trip** (`musicXmlRoundTrip.test.ts`): for every bundled melody and a set of
   synthetic fixtures (accidentals, double accidentals, courtesies, dotted values, ties, tuplets,
-  chord symbols, pickups, grand staff, 6/8, alto/tenor clefs, metadata), exporting the imported
-  score reproduces the original MusicXML byte for byte, and a structural projection matches.
+  chord symbols, pickups, short bars, repeats and endings, grand staff, 6/8, alto/tenor clefs,
+  metadata), exporting the imported score reproduces the original MusicXML byte for byte, and a
+  structural projection matches.
 - **Semantics** (`musicXmlImporter.test.ts`): first-principles cases for each construct above,
   a MuseScore-style export with its layout noise, timewise documents, and fast-check fuzzing to
   show the parser never throws.
+- **Bar lines** (`repeatTrack.test.ts`): what several parts' repeats and endings come to,
+  contradictory and impossible ones included.
 - **XML reader** (`xml.test.ts`): every construct a MusicXML file can contain, error lines,
   agreement with fast-xml-parser, and a serialize → parse property test.
 - **Compressed files** (`mxl.test.ts`): the DEFLATE decoder against Node's zlib at every level,

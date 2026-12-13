@@ -6,6 +6,8 @@
 
 import { generateABC } from '@/exporters/abcExporter';
 import { Score, ScoreMetadata } from '@/types';
+import { end, ending, scoreWithRepeats, start } from '../fixtures/repeats';
+import { repeatScores } from '../helpers/roundTripFixtures';
 
 /**
  * Create a minimal score with the specified clef
@@ -212,5 +214,56 @@ describe('ABC Export - Metadata', () => {
     expect(xIndex).toBeLessThan(tIndex);
     expect(tIndex).toBeLessThan(cIndex);
     expect(cIndex).toBeLessThan(mIndex);
+  });
+});
+
+describe('ABC Exporter Repeats', () => {
+  /** The lines of music of each voice. */
+  const voices = (score: Score): string[][] =>
+    generateABC(score, 120)
+      .split(/^V:.*\n/m)
+      .slice(1)
+      .map((voice) => voice.trimEnd().split(/ *\n/));
+
+  it('writes the signs on the bar lines, one for two where they meet', () => {
+    expect(voices(scoreWithRepeats(4, [start(0), end(1), start(2), end(3)]))).toEqual([
+      ['|: c4 | c4 :: c4 | c4 :|'],
+    ]);
+    expect(voices(scoreWithRepeats(3, [start(1)]))).toEqual([['c4 |: c4 | c4 |]']]);
+  });
+
+  it('keeps four measures on a line and starts the next one with its own sign', () => {
+    expect(voices(scoreWithRepeats(6, [end(3), start(4)], [ending([1], 4)]))).toEqual([
+      ['c4 | c4 | c4 | c4 :|', '|: [1 c4 || c4 |]'],
+    ]);
+  });
+
+  it('gives a sign one colon more for every time more, at both ends of the section', () => {
+    expect(voices(scoreWithRepeats(3, [start(0), end(1, 3), start(2), end(2, 4)]))).toEqual([
+      ['|:: c4 | c4 ::|::: c4 :::|'],
+    ]);
+    // The count belongs to the section that it closes, not to one that nothing closes.
+    expect(voices(scoreWithRepeats(3, [start(0), start(1), end(1, 3)]))).toEqual([
+      ['|: c4 |:: c4 ::| c4 |]'],
+    ]);
+  });
+
+  it('opens an ending after the bar line, and closes one that the music runs out of', () => {
+    expect(
+      voices(scoreWithRepeats(4, [start(0), end(1, 3)], [ending([1, 2], 1), ending([3], 2)]))
+    ).toEqual([['|:: c4 | [1,2 c4 ::| [3 c4 || c4 |]']]);
+    expect(voices(scoreWithRepeats(2, [], [ending([1], 1)]))).toEqual([['c4 | [1 c4 |]']]);
+  });
+
+  it('writes nothing past the last measure', () => {
+    const score = scoreWithRepeats(2, [start(2), end(7)], [ending([1], 1, 5), ending([2], 6)]);
+    expect(voices(score)).toEqual([['c4 | [1 c4 |]']]);
+  });
+
+  it('writes them in every voice', () => {
+    expect(voices(repeatScores['a grand staff whose endings run on into other music'])).toEqual([
+      ['E2 | [1 F2 :| [2 G2 || A2 |', 'z2 |: B2 | [1,2,3,5 c2 :|'],
+      ['C,2 | [1 D,2 :| [2 z2 || F,2 |', 'G,2 |: A,2 | [1,2,3,5 C,2 :|'],
+    ]);
   });
 });

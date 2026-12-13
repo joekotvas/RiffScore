@@ -23,6 +23,7 @@ The layout engine transforms **Score data** into **visual coordinates** for SVG 
 | `tuplets.ts` | Tuplet bracket positioning |
 | `stems.ts` | Stem lengths and directions |
 | `system.ts` | Multi-staff synchronization |
+| `repeats.ts` | Room and height of repeat signs and endings |
 | `coordinateUtils.ts` | SVG coordinate utilities |
 
 ---
@@ -293,6 +294,47 @@ synchronized positions.
 
 ---
 
+## 4c. Repeat Signs and Endings
+
+A repeat sign is drawn by `Measure` on the bar line it belongs to: the thick line centred on the
+bar line, the thin line and two dots on the side of the repeated music, `REPEAT_SIGN` (constants.ts)
+holding the numbers. An end repeat takes the place of the plain or final bar line. Where the next
+measure of the same system starts a repeat, that measure adds only its own thin line and dots, so
+the two read as one sign; across a system break, or at the edge of a window of measures, each side
+draws its own.
+
+The signs stand **inside** their measure, so the measure grows by the room they take
+(`getRepeatInsets`, repeats.ts):
+
+- `calculateSystemMetrics` gives every measure column its `MeasureInsets` and passes them to both
+  width engines. `calculateSystemLayout` moves the first event by `insets.start`, and further where
+  its accidentals would come within `NOTE_SPACING.INK.GAP` of the sign; `insets.end` is added after
+  the last event. Every staff shares the result, so cursor, hit zones, ties, beams, system breaks
+  and justification follow without knowing about repeats.
+- A whole-bar rest is centred between the signs, not between the bar lines.
+- `MeasureLayoutV2.insets` hands the same room to the re-layout of a justified system, where it
+  stretches with the notes while the signs keep their size.
+- The room does not depend on `showBarlines`, so hiding the bar lines does not move a note.
+
+A play count above two (`getRepeatCount`) is written over the end repeat of the top staff, unless an
+ending covers the measure and names the passes itself. It stands clear of the event beside it, and
+`calculateRepeatHeadroom` adds its height to the top of the canvas in scroll view and to the
+system's `paddingTop` in page view.
+
+An ending (`Ending.tsx`) is a bracket over the top staff with its numbers inside the left end
+(`ENDING`, constants.ts). It stands above everything else there: `calculateRepeatHeadroom` puts the
+line at `endingY`, `ENDING.GAP` plus the hook above the highest note or, where there are any, the
+chord symbols (`calculateChordTextTop`). The height is one for all endings of a system, and the room
+is reserved only where there is an ending: per system in page view (`SystemLayout.endingY`,
+`paddingTop`), for the measures shown in scroll view, where the title moves up with it. A system
+break or the edge of a window of measures cuts a bracket the same way: hook and numbers stay where
+the ending begins, the closing hook (`isEndingClosed`) where it ends, and the line runs on to the
+edge in between.
+
+`repeatSpacing.test.ts`, `repeatSigns.test.tsx` and `repeatEndings.test.tsx` pin the result.
+
+---
+
 ## 5. Stem Direction
 
 The `stems.ts` module determines stem direction:
@@ -396,6 +438,8 @@ flowchart TD
 | `calculateBeamingGroups` | beaming.ts | Group notes for beaming |
 | `calculateStemDirection` | stems.ts | Up or down |
 | `calculateTupletBracket` | tuplets.ts | Bracket positioning |
+| `getRepeatInsets` | repeats.ts | Room of the repeat signs inside a measure |
+| `calculateRepeatHeadroom` | repeats.ts | Height of play counts and ending brackets above a system |
 | `getOffsetForPitch` | positioning.ts | Pitch → Y offset (clef-aware) |
 | `clientToSvg` | coordinateUtils.ts | Client coords → SVG coords |
 | ~~`xToNearestQuant`~~ | coordinateUtils.ts | ~~X position → nearest quant~~ (deprecated, use measure-aware lookup) |

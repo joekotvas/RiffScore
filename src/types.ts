@@ -87,6 +87,11 @@ export interface ScoreEvent {
 export interface Measure {
   id: string;
   events: ScoreEvent[];
+  /**
+   * The measure is meant to be shorter than the meter: the pickup, or a part of a bar that a
+   * repeat sign or an ending cuts in two. It is played and exported at the length of its music.
+   * An under-full measure without this flag is unfinished, and its remainder counts as rests.
+   */
   isPickup?: boolean;
 }
 
@@ -125,6 +130,38 @@ export interface ChordSymbol {
 
   /** Canonical chord symbol (letter-name notation, e.g., 'Cmaj7', 'Am', 'G7') */
   symbol: string;
+}
+
+// ========== REPEATS ==========
+
+/**
+ * A repeat sign on a bar line. `start` (`|:`) stands on the left bar line of its measure, `end`
+ * (`:|`) on the right one. An `end` with no `start` before it goes back to the measure after the
+ * previous `end`, or to the first measure.
+ */
+export interface RepeatSign {
+  type: 'start' | 'end';
+
+  /** Measure index (0-based) */
+  measureIndex: number;
+
+  /** How many times the section is played in all (`end` only). Defaults to 2. */
+  times?: number;
+}
+
+/**
+ * An ending (volta) bracket over a run of measures. Endings do not overlap. Those that follow
+ * each other without a gap belong to the same repeat.
+ */
+export interface Ending {
+  /** The passes that play this ending, ascending: `[1]`, or `[1, 2]` for one bracket over two. */
+  numbers: number[];
+
+  /** First measure under the bracket (0-based) */
+  startMeasureIndex: number;
+
+  /** Last measure under the bracket (0-based, inclusive) */
+  endMeasureIndex: number;
 }
 
 /**
@@ -315,6 +352,8 @@ export interface MeasurePosition {
 export interface SystemLayout {
   /** Top of engraved ink relative to the first staff, in page coordinates. */
   inkTop?: number;
+  /** Line of the ending brackets relative to the system top (page pixels); absent without one. */
+  endingY?: number;
   /** 0-based system index */
   index: number;
   /** Measure indices contained in this system (0-based) */
@@ -323,7 +362,10 @@ export interface SystemLayout {
   y: number;
   /** Total height of system (page coords) */
   height: number;
-  /** Headroom reserved above the staff block (page coords): ledger/clef zone and the chord band */
+  /**
+   * Headroom reserved above the staff block (page coords): ledger/clef zone, the chord band,
+   * play counts and ending brackets
+   */
   paddingTop: number;
   /** Headroom reserved below the staff block (page coords): ledger/stem zone, lyric band */
   paddingBottom: number;
@@ -472,6 +514,12 @@ export interface Score {
 
   /** Chord symbols for harmonic annotation (sorted by quant ascending) */
   chordTrack?: ChordSymbol[];
+
+  /** Repeat signs, by measure; at most one `start` and one `end` on a measure */
+  repeatSigns?: RepeatSign[];
+
+  /** Ending (volta) brackets, by measure */
+  endings?: Ending[];
 
   /** Score metadata for display and export */
   metadata?: ScoreMetadata;
@@ -1078,6 +1126,9 @@ export interface RiffScoreConfig {
      * `chord.recognition` is enabled, recognition owns the chord track and replaces these.
      */
     chordTrack?: ChordSymbol[];
+    /** Repeat signs and ending brackets for the initial score, like `chordTrack` */
+    repeatSigns?: RepeatSign[];
+    endings?: Ending[];
 
     /**
      * ABC notation to import as the initial score (see docs/ABC_IMPORT.md). Takes precedence

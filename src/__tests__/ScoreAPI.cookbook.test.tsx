@@ -13,6 +13,7 @@
 import { render, act, waitFor } from '@testing-library/react';
 import { RiffScore } from '../RiffScore';
 import type { MusicEditorAPI } from '../api.types';
+import { getPlaybackOrder } from '../services/repeats/PlaybackOrder';
 import type { Score, ScoreEvent } from '../types';
 
 // =============================================================================
@@ -495,6 +496,38 @@ describe('Cookbook: Editing Recipes', () => {
   /**
    * Recipe: Convert Notes to Rests (setInputMode)
    */
+  /**
+   * Recipe: Repeat a Section with Endings
+   */
+  test('Repeat a Section with Endings - signs, play count and brackets', () => {
+    render(<RiffScore id="repeats" config={{ score: { measureCount: 4 } }} />);
+    const api = getAPI('repeats');
+
+    act(() => {
+      api
+        .setRepeatSign('start', 0)
+        .setRepeatSign('end', 1, 3)
+        .setEnding([1, 2], 1)
+        .setEnding([3], 2);
+      api.select(3).setRepeatSign('end');
+    });
+
+    expect(api.hasError).toBe(false);
+    const score = api.getScore();
+    expect(score.repeatSigns).toEqual([
+      { type: 'start', measureIndex: 0 },
+      { type: 'end', measureIndex: 1, times: 3 },
+      { type: 'end', measureIndex: 3 },
+    ]);
+    expect(score.endings).toEqual([
+      { numbers: [1, 2], startMeasureIndex: 1, endMeasureIndex: 1 },
+      { numbers: [3], startMeasureIndex: 2, endMeasureIndex: 2 },
+    ]);
+    expect(getPlaybackOrder(score).map((played) => played.measureIndex)).toEqual([
+      0, 1, 0, 1, 0, 2, 3, 3,
+    ]);
+  });
+
   test('setInputMode - changes the editor input mode', () => {
     render(<RiffScore id="cookbook-input-mode" />);
     const score = getAPI('cookbook-input-mode');

@@ -1,7 +1,7 @@
 /**
  * Helpers shared by the score importers (ABC, MusicXML): exact fractions for note lengths,
  * deduplicated warnings, quant decomposition into notatable values, key naming from a fifths
- * count, and the clean-up every importer performs once its staves are built (pickup inference,
+ * count, and the clean-up every importer performs once its staves are built (short bars,
  * dangling ties, validation warnings).
  *
  * @tested src/__tests__/importers/abcImporter.test.ts
@@ -9,11 +9,11 @@
  */
 
 import { KEY_SIGNATURES } from '@/constants';
-import type { Measure, Score, Staff } from '@/types';
+import { isBarUnderFull } from '@/services/MeasureTiming';
+import type { Score, Staff } from '@/types';
 import { getBreakdownOfQuants } from '@/utils/core';
 import { measureId } from '@/utils/id';
 import { hasTieTarget } from '@/utils/ties';
-import { sumQuants } from '@/utils/tuplet';
 import { validateScore } from '@/utils/validation';
 import { toDisplayMeasureNumber } from '@/utils/measureIndex';
 
@@ -201,23 +201,24 @@ export const keyNameForFifths = (fifths: number, minor: boolean): string => {
 // ============================================================================
 
 /**
- * An under-full first bar followed by more music is an anacrusis. A pickup is a property of the
- * bar, not of one staff: every staff's first bar must be under-full or empty, and at least one
- * must hold music — or the file must mark the bar as a pickup (`markedAsPickup`) — for the flag
- * to be set, on every staff at once.
+ * A file says what it says: an under-full bar is short on purpose (a pickup, a bar a repeat sign
+ * cuts in two, a last bar that gives back the length of the pickup), and is marked so that it is
+ * played and exported at its length. Short is a property of the bar, not of one staff: every
+ * staff must leave the bar under-full or empty, and at least one must hold music — or the file
+ * must mark the first bar as a pickup (`markedAsPickup`) — for the flag to be set, on every staff
+ * at once. A single bar is an unfinished score, not a short one.
+ *
+ * @param staves - Staves with the same number of bars (see {@link padStavesToParity})
  */
-export const inferPickup = (staves: Staff[], capacity: number, markedAsPickup = false): void => {
-  if (!Number.isFinite(capacity)) return;
-  const firsts = staves.map((s) => s.measures[0]).filter((m): m is Measure => m !== undefined);
-  if (firsts.length === 0 || staves.some((s) => s.measures.length < 2)) return;
-  const underFull = firsts.every((m) => {
-    if (m.events.length === 0) return true;
-    const { quants, partialTuplet } = sumQuants(m.events);
-    return !partialTuplet && quants < capacity - 1e-6;
+export const markShortBars = (staves: Staff[], capacity: number, markedAsPickup = false): void => {
+  if (!Number.isFinite(capacity) || staves[0].measures.length < 2) return;
+  staves[0].measures.forEach((_, index) => {
+    const bar = staves.map((staff) => staff.measures[index]);
+    const isEmpty = bar.every((measure) => measure.events.length === 0);
+    if (isBarUnderFull(bar, capacity) || (isEmpty && index === 0 && markedAsPickup)) {
+      bar.forEach((measure) => (measure.isPickup = true));
+    }
   });
-  if (underFull && (markedAsPickup || firsts.some((m) => m.events.length > 0))) {
-    firsts.forEach((m) => (m.isPickup = true));
-  }
 };
 
 /**

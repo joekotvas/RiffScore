@@ -15,10 +15,9 @@
  * @tested src/__tests__/exporters/chordPlacement.test.ts
  */
 import type { ChordSymbol, Measure, Score, ScoreEvent } from '@/types';
-import { getMeasureCapacity } from '@/constants';
 import { getNoteDuration } from '@/utils/core';
 import { quantizeChordAnchor } from '@/services/chord/ChordQuants';
-import { abcBarEvents, padMeasureForExport } from './exportNormalize';
+import { exportBarEvents } from './exportNormalize';
 
 export interface ChordExportPlan {
   /** The chord to write in front of the event starting at `quant` in this staff's bar, if any. */
@@ -106,11 +105,11 @@ export const planChordExport = (
  * length (or, for a pickup or an unmetered bar every staff leaves empty, nothing at all).
  */
 export const chordExportPlan = (score: Score, format: 'abc' | 'musicxml'): ChordExportPlan => {
-  if (format === 'abc') return planChordExport(score, abcBarEvents(score), 'nothing');
-  const capacity = getMeasureCapacity(score.timeSignature || '4/4');
+  const barEvents = exportBarEvents(score);
+  if (format === 'abc') return planChordExport(score, barEvents, 'nothing');
   return planChordExport(
     score,
-    (measure) => (measure.events.length === 0 ? [] : padMeasureForExport(measure, capacity)),
+    (measure, index) => (measure.events.length === 0 ? [] : barEvents(measure, index)),
     'rest'
   );
 };

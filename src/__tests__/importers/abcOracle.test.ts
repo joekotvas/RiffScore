@@ -6,17 +6,21 @@
  * on the sounding music: the set of (onset time, MIDI pitch) pairs per staff, where tied
  * continuations are not onsets and rests/tuplets/broken rhythm only move time. This catches
  * accidental-memory, key, octave, length and tuplet-ratio bugs that self-referential tests miss.
+ * The bar lines of repeated tunes are compared the same way: where each sign and ending stands.
  */
 
 import abcjs from 'abcjs';
 import { MELODIES } from '@/data/melodies';
 import { generateABC } from '@/exporters/abcExporter';
 import { parseABC } from '@/importers/abcImporter';
+import { parseEndingNumbers } from '@/services/repeats/RepeatStructure';
 import { getNoteDuration } from '@/utils/core';
 import { getMeasureCapacity } from '@/constants';
 import { migrateScore } from '@/types';
-import type { Score } from '@/types';
+import type { Ending, RepeatSign, Score } from '@/types';
 import { Note } from 'tonal';
+import { end, ending, start } from '../fixtures/repeats';
+import { repeatScores } from '../helpers/roundTripFixtures';
 
 type Onset = string; // `${microWholeNotes}:${midi}`
 
@@ -90,6 +94,31 @@ const chordNames = (abc: string): string[] => {
   return names;
 };
 
+/** The signs and endings on the bar lines of the first voice as abcjs reads them. */
+const oracleRepeats = (abc: string): { repeatSigns: RepeatSign[]; endings: Ending[] } => {
+  const repeatSigns: RepeatSign[] = [];
+  const endings: Ending[] = [];
+  let measureIndex = 0;
+  let hasMusic = false;
+  let open: { numbers: number[]; first: number } | null = null;
+  const items = abcjs
+    .parseOnly(abc)[0]
+    .lines.flatMap((line) => (line.staff?.[0]?.voices?.[0] ?? []) as any[]);
+  for (const item of items) {
+    if (item.el_type === 'note') hasMusic = true;
+    if (item.el_type !== 'bar') continue;
+    if (hasMusic) measureIndex += 1;
+    hasMusic = false;
+    if (item.endEnding && open) endings.push(ending(open.numbers, open.first, measureIndex - 1));
+    if (item.startEnding) {
+      open = { numbers: parseEndingNumbers(item.startEnding)!, first: measureIndex };
+    }
+    if (/right|dbl/.test(item.type)) repeatSigns.push(end(measureIndex - 1));
+    if (/left|dbl/.test(item.type)) repeatSigns.push(start(measureIndex));
+  }
+  return { repeatSigns, endings };
+};
+
 const expectAgreement = (abc: string) => {
   const imported = parseABC(abc);
   if (!imported.ok) throw new Error(`import failed: ${imported.error}\n${abc}`);
@@ -122,7 +151,7 @@ const corpus: Record<string, string> = {
   'a lone whole-note rest is a whole-bar rest in any meter':
     'X:1\nM:3/4\nL:1/4\nK:C\nC D E | z4 | F2 G |\n[M:6/8] z8 | A3 B3 |',
   'pickup bar and 3/4': 'X:1\nM:3/4\nL:1/4\nK:F\nC | F2 A | B3 | A2 z |',
-  '6/8 jig with repeats (imported once)':
+  '6/8 jig with repeats':
     'X:1\nM:6/8\nL:1/8\nK:G\n|:G3 GAB|A3 ABd|edd gdd|edB dBA|\nG3 GAB|A3 ABd|edd gdB|AGF G3:|',
   'two voices with clefs':
     'X:1\nM:4/4\nL:1/4\nK:C\nV:1 clef=treble\nV:2 clef=bass\nV:1\nC D E F | G2 A B |\nV:2\nC, E, G, C | E,2 F, G, |',
@@ -138,6 +167,37 @@ describe('ABC importer agrees with abcjs on the sounding music', () => {
   it('places chord symbols where abcjs does', () => {
     const score = expectAgreement(corpus['chord symbols']);
     expect(score.chordTrack?.map((c) => c.symbol)).toEqual(chordNames(corpus['chord symbols']));
+  });
+});
+
+describe('ABC importer agrees with abcjs on repeats and endings', () => {
+  const expectSameRepeats = (abc: string): void => {
+    const { repeatSigns = [], endings = [] } = expectAgreement(abc);
+    const oracle = oracleRepeats(abc);
+    expect(oracle.repeatSigns.length + oracle.endings.length).toBeGreaterThan(0);
+    expect({ repeatSigns, endings }).toEqual(oracle);
+  };
+
+  it.each([
+    ['signs at the ends of lines', '|: C4 | D4 :|\n|: E4 | F4 :|'],
+    ['signs that meet', 'C4 | D4 :: E4 | F4 :||: G4 :|'],
+    ['an ending after a repeat sign', '|: C4 |1 D4 :|2 E4 || F4 |'],
+    ['endings with a bracket, over several passes', 'C4 |[1,2 D4 | E4 :|[3-5 F4 |]'],
+    [
+      'an ending set off from its bar line, at the start of a line',
+      'C4 | [1 D4 :|\n[2 E4 |: F4 :|',
+    ],
+  ])('%s', (_name, body) => {
+    expectSameRepeats(`X:1\nM:4/4\nL:1/4\nK:C\n${body}\n`);
+  });
+
+  // abcjs knows no repeat but the plain one, so only scores without a count can be compared.
+  it.each(
+    Object.entries(repeatScores).filter(([, { repeatSigns }]) =>
+      repeatSigns?.every((sign) => sign.times === undefined)
+    )
+  )('in the exporter output: %s', (_name, score) => {
+    expectSameRepeats(generateABC(score, score.bpm));
   });
 });
 

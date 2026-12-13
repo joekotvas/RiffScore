@@ -5,6 +5,7 @@
 
 export { useMeasureLayout } from './useMeasureLayout';
 export { useCursorLayout } from './useCursorLayout';
+export { useCursorJump } from './useCursorJump';
 export { usePreviewRender } from './usePreviewRender';
 export { useAutoScroll } from './useAutoScroll';
 export { useFontLoaded, type FontLoadedResult } from './useFontLoaded';

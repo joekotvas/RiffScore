@@ -287,3 +287,16 @@ export const isBeamGroupSelected = (
     );
   });
 };
+
+/**
+ * The first and last measure the selection touches, or null when nothing is selected.
+ * A selected measure with no events in it counts too.
+ */
+export const getSelectedMeasures = ({
+  measureIndex,
+  selectedNotes,
+}: Selection): { first: number; last: number } | null => {
+  const indices = selectedNotes.map((note) => note.measureIndex);
+  if (measureIndex !== null) indices.push(measureIndex);
+  return indices.length > 0 ? { first: Math.min(...indices), last: Math.max(...indices) } : null;
+};

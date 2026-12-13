@@ -21,13 +21,15 @@
  *    <accidental> glyphs as the note's display policy, <backup>/<forward> (gaps become rests).
  *  - Directions: <sound tempo> and <metronome> (the first tempo), <harmony> chord symbols
  *    (anchored on the note they precede).
- *  - A pickup bar is inferred: every staff's first bar under-full (or empty and marked
- *    `implicit="yes"`) with more music after it.
+ *  - A bar shorter than the meter on every staff (a pickup, a bar cut in two by a repeat sign)
+ *    stays short; so does an empty first bar marked `implicit="yes"`.
+ *  - Bar lines: <repeat> in both directions with its `times`, and <ending>; the same ones in
+ *    several parts count once.
  *
- * Not representable in the score model, imported with a warning: repeats and endings, extra
- * voices on a staff, key/meter/tempo/clef changes after the first, slurs, articulations and
- * ornaments, dynamics, text directions, lyrics, grace and cue notes, unpitched notes (rests),
- * octave-transposing clefs and octave shifts (written pitches are kept).
+ * Not representable in the score model, imported with a warning: segno, coda and D.C./D.S.
+ * marks, extra voices on a staff, key/meter/tempo/clef changes after the first, slurs,
+ * articulations and ornaments, dynamics, text directions, lyrics, grace and cue notes, unpitched
+ * notes (rests), octave-transposing clefs and octave shifts (written pitches are kept).
  *
  * Every problem is reported through `warnings`; the parser fails outright only when the input
  * is not a MusicXML score at all. It never throws on malformed input, and hostile numbers (a
@@ -57,6 +59,7 @@ import { parseChord } from '@/services/ChordService';
 import { MUSICXML_CHORD_KINDS } from '@/services/chord/constants';
 import { quantizeChordAnchor } from '@/services/chord/ChordQuants';
 import { createMetadata } from '@/services/MetadataService';
+import { parseEndingNumbers, withRepeatStructure } from '@/services/repeats/RepeatStructure';
 import { parseXml, xmlChild, xmlChildren, xmlNumber, xmlText, type XmlElement } from './xml';
 import {
   ALT_SUFFIX,
@@ -70,9 +73,9 @@ import {
   frac,
   fracFromDecimals,
   fracToNumber,
-  inferPickup,
   keyNameForFifths,
   lcm,
+  markShortBars,
   mulFrac,
   own,
   padStavesToParity,
@@ -81,6 +84,7 @@ import {
   type DurationPart,
   type Frac,
 } from './importUtils';
+import { ENDINGS_WARNING, mergeRepeatTracks, RepeatTrack } from './repeatTrack';
 
 // ============================================================================
 // Public types
@@ -256,8 +260,7 @@ const KIND_FALLBACK: Record<string, string> = Object.assign(Object.create(null),
 });
 
 const DYNAMICS_WARNING = 'Dynamics and hairpins are not supported and were ignored';
-const NAVIGATION_WARNING =
-  'Segno, coda and D.C./D.S. marks were ignored; the music was imported once, in order';
+const NAVIGATION_WARNING = 'Segno, coda and D.C./D.S. marks are not supported and were ignored';
 const DECORATIONS_WARNING =
   'Articulations, ornaments and other note decorations are not supported and were ignored';
 
@@ -502,6 +505,7 @@ class PartReader {
   staffCount = 1;
   readonly clefs = new Map<number, ClefType>();
   readonly measures: RawMeasure[] = [];
+  readonly repeats = new RepeatTrack();
   /** The last note read in the current measure; a following <chord/> note joins it. */
   private lastNote: RawEvent | null = null;
   /** The last note was skipped (grace, cue): its <chord/> companions are skipped with it. */
@@ -583,7 +587,7 @@ class PartReader {
           );
           break;
         case 'barline':
-          this.readBarline(child, where);
+          this.readBarline(child, index, where);
           break;
         case 'figured-bass':
           this.doc.warnings.add('figured-bass', 'Figured bass was ignored', where);
@@ -841,25 +845,37 @@ class PartReader {
     }
   }
 
-  private readBarline(el: XmlElement, where: string): void {
+  private readBarline(el: XmlElement, index: number, where: string): void {
     const w = this.doc.warnings;
-    if (xmlChild(el, 'repeat')) {
-      w.add(
-        'repeats',
-        'Repeat signs are not supported; the music was imported once, as written',
-        where
-      );
-    }
-    if (xmlChild(el, 'ending')) {
-      w.add(
-        'endings',
-        'Repeat endings (1., 2. …) are not supported; every bar was imported in sequence',
-        where
-      );
+    const ending = xmlChild(el, 'ending');
+    const repeat = xmlChild(el, 'repeat');
+    if (el.attrs.location === 'middle' && (ending || repeat)) {
+      w.add('repeats-middle', 'Repeats in the middle of a bar were ignored', where);
+    } else {
+      const barLine = el.attrs.location === 'left' ? index : index + 1;
+      if (ending) this.readEnding(ending, barLine, where);
+      if (repeat?.attrs.direction === 'forward') this.repeats.startRepeat(barLine);
+      else if (repeat?.attrs.direction === 'backward') {
+        const times = Number.parseInt(repeat.attrs.times ?? '', 10);
+        this.repeats.endRepeat(barLine, Number.isNaN(times) ? undefined : times);
+      }
     }
     if (xmlChild(el, 'segno') || xmlChild(el, 'coda'))
       w.add('navigation', NAVIGATION_WARNING, where);
     if (xmlChild(el, 'fermata')) w.add('decorations', DECORATIONS_WARNING, where);
+  }
+
+  /** The numbers are in the `number` attribute; a file may have them only in the printed text. */
+  private readEnding(el: XmlElement, barLine: number, where: string): void {
+    let isRead: boolean;
+    if (el.attrs.type === 'start') {
+      const numbers =
+        parseEndingNumbers(collapseWhitespace(el.attrs.number ?? '')) ??
+        parseEndingNumbers(collapseWhitespace(xmlText(el)));
+      this.repeats.openEnding(barLine, numbers);
+      isRead = numbers !== null;
+    } else isRead = this.repeats.closeEnding(barLine);
+    if (!isRead) this.doc.warnings.add('endings', ENDINGS_WARNING, where);
   }
 }
 
@@ -872,10 +888,10 @@ interface BuildContext {
   key: string;
   warnings: Warnings;
   /**
-   * A chord symbol anchors in this bar of the top staff (the staff chord symbols attach to):
-   * a lone rest must stay explicit to carry it.
+   * A lone rest in this bar must stay explicit: it carries a chord symbol, or is all that says how
+   * long a short bar lasts. Asked of the top staff, the one chord symbols attach to.
    */
-  hasChord: boolean;
+  keepRest: boolean;
 }
 
 interface Resolved {
@@ -988,13 +1004,13 @@ const buildMeasure = (raw: RawEvent[], m: RawMeasure, ctx: BuildContext): Measur
   const events: ScoreEvent[] = [];
   if (raw.length === 0) return { id: measureId(), events };
 
-  // A lone whole-bar rest is the model's empty bar — unless a chord symbol needs it as an anchor.
+  // A lone whole-bar rest is the model's empty bar — unless something needs it (see `keepRest`).
   const only = raw.length === 1 ? raw[0] : null;
   if (
     Number.isFinite(capacity) &&
     only &&
     only.isRest &&
-    !ctx.hasChord &&
+    !ctx.keepRest &&
     (only.measureRest ||
       (only.type === 'whole' && only.dots === 0 && !only.timeMod) ||
       (only.type === null && cmpFrac(only.duration, frac(capacity, 1)) === 0))
@@ -1313,6 +1329,17 @@ export const parseMusicXML = (input: string): MusicXmlImportResult => {
   const keySignature = doc.key?.name ?? 'C';
   const capacity = getMeasureCapacity(timeSignature);
   const chordBars = new Set(doc.chords.map((c) => c.measure));
+  /** A bar after the first that is written shorter than the meter and holds nothing but rests. */
+  const isShortRest = (index: number): boolean => {
+    const parts = readers.flatMap((reader) => reader.measures[index] ?? []);
+    const extent = Math.max(...parts.map((part) => fracToNumber(part.extent)));
+    return (
+      index > 0 &&
+      extent > 0 &&
+      extent < capacity &&
+      parts.every((part) => part.events.every((ev) => ev.isRest))
+    );
+  };
 
   const staves: Staff[] = [];
   const labels: string[] = [];
@@ -1351,7 +1378,7 @@ export const parseMusicXML = (input: string): MusicXmlImportResult => {
             capacity,
             key: keySignature,
             warnings: doc.warnings,
-            hasChord: isTopStaff && chordBars.has(index),
+            keepRest: isTopStaff && (chordBars.has(index) || isShortRest(index)),
           }
         )
       );
@@ -1365,22 +1392,29 @@ export const parseMusicXML = (input: string): MusicXmlImportResult => {
   }
   const barCount = padStavesToParity(staves, labels, doc.warnings);
   // The file's own pickup marker counts even when the pickup bar holds nothing but rests.
-  inferPickup(
+  markShortBars(
     staves,
     capacity,
     readers.some((r) => r.measures[0]?.implicit)
   );
   dropDanglingTies(staves, doc.warnings);
 
-  const score: Score = {
-    title,
-    timeSignature,
-    keySignature,
-    bpm: doc.bpm ?? 120,
-    staves,
-    chordTrack: anchorChords(doc.chords, staves, barCount, doc.warnings),
-    metadata: createMetadata({ title, composer, lyricist, copyright }),
-  };
+  const score = withRepeatStructure(
+    {
+      title,
+      timeSignature,
+      keySignature,
+      bpm: doc.bpm ?? 120,
+      staves,
+      chordTrack: anchorChords(doc.chords, staves, barCount, doc.warnings),
+      metadata: createMetadata({ title, composer, lyricist, copyright }),
+    },
+    mergeRepeatTracks(
+      readers.map((reader) => reader.repeats),
+      barCount,
+      doc.warnings
+    )
+  );
   reportValidationWarnings(score, doc.warnings);
   return { ok: true, score, warnings: doc.warnings.list() };
 };

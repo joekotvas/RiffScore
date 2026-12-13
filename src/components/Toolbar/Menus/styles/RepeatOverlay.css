@@ -1,0 +1,5 @@
+/* src/components/Toolbar/Menus/styles/RepeatOverlay.css */
+
+.riff-RepeatOverlay__list {
+  padding: var(--riff-spacing-1);
+}

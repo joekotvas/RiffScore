@@ -361,6 +361,14 @@ export interface PlaybackLifecycle {
   onCancel?: () => void;
 }
 
+/** Hears each note as it sounds: where it is written, and on which pass of a repeat it is. */
+type PositionListener = (
+  measureIndex: number,
+  quant: number,
+  duration: number,
+  pass: number
+) => void;
+
 /**
  * Schedules the score for playback using Tone.js Transport and Part.
  * Ensures Tone.js is loaded before playback.
@@ -369,7 +377,7 @@ const schedulePlayback = async (
   timeline: TimelineEvent[],
   bpm: number,
   startTimeOffset: number = 0,
-  onPositionUpdate?: (measureIndex: number, quant: number, duration: number) => void,
+  onPositionUpdate?: PositionListener,
   onComplete?: () => void,
   lifecycle: PlaybackLifecycle = {},
   chordEvents: ChordPlaybackEvent[] = []
@@ -419,6 +427,7 @@ const schedulePlayback = async (
       duration: e.duration,
       measureIndex: e.measureIndex,
       quant: e.quant,
+      pass: e.pass,
     }));
 
     if (events.length > 0) {
@@ -426,7 +435,8 @@ const schedulePlayback = async (
         if (!current()) return;
         instrument.triggerAttackRelease(event.note, event.duration, time);
         Tone.Draw.schedule(() => {
-          if (current()) onPositionUpdate?.(event.measureIndex, event.quant, event.duration);
+          if (current())
+            onPositionUpdate?.(event.measureIndex, event.quant, event.duration, event.pass);
         }, time);
       }, events);
       currentPart = part;
@@ -438,11 +448,13 @@ const schedulePlayback = async (
       await scheduleChordPlayback(remainingChords, startTimeOffset);
       if (!current()) return;
     }
+    // Not spread into Math.max: with its repeats written out, a score can have more events than a
+    // call can have arguments.
     const endTime =
-      Math.max(
+      [
         ...events.map((event) => event.time + event.duration),
-        ...remainingChords.map((event) => event.time + event.duration - startTimeOffset)
-      ) + 0.1;
+        ...remainingChords.map((event) => event.time + event.duration - startTimeOffset),
+      ].reduce((latest, time) => Math.max(latest, time), -Infinity) + 0.1;
 
     Tone.Transport.scheduleOnce((time: number) => {
       Tone.Draw.schedule(() => {
@@ -466,7 +478,7 @@ export const scheduleTonePlayback = (
   timeline: TimelineEvent[],
   bpm: number,
   startTimeOffset: number = 0,
-  onPositionUpdate?: (measureIndex: number, quant: number, duration: number) => void,
+  onPositionUpdate?: PositionListener,
   onComplete?: () => void,
   lifecycle: PlaybackLifecycle = {}
 ): Promise<void> =>
@@ -536,7 +548,7 @@ export const scheduleScorePlayback = async (
   bpm: number,
   chordConfig?: ChordPlaybackConfig,
   startTimeOffset: number = 0,
-  onPositionUpdate?: (measureIndex: number, quant: number, duration: number) => void,
+  onPositionUpdate?: PositionListener,
   onComplete?: () => void,
   lifecycle: PlaybackLifecycle = {}
 ): Promise<void> => {

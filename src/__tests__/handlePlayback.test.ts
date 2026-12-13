@@ -21,7 +21,7 @@ describe('handlePlayback', () => {
       isPlaying: false,
       getPosition: () => ({ measureIndex: null, quant: null, duration: 0 }),
       getIsPlaying: () => false,
-      lastPlayStart: { measureIndex: 0, quant: 0 },
+      lastPlayStart: { measureIndex: 0, quant: 0, pass: 1 },
       playbackPosition: { measureIndex: null, quant: null, duration: 0 },
       handlePlayToggle: jest.fn(),
       instrumentState: 'ready',
@@ -81,6 +81,36 @@ describe('handlePlayback', () => {
     mockPlayback.isPlaying = true;
     handlePlayback(mockEvent as unknown as KeyboardEvent, mockPlayback, selection, mockScore);
     expect(mockPlayback.pausePlayback).toHaveBeenCalled();
+  });
+
+  test('should resume on the same pass of a repeat with Space', () => {
+    mockPlayback.playbackPosition = { measureIndex: 1, quant: 16, duration: 0, pass: 2 };
+
+    handlePlayback(
+      createMockKeyboardEvent({ code: 'Space', key: ' ' }) as unknown as KeyboardEvent,
+      mockPlayback,
+      createTestSelection(null, null),
+      createTestScore()
+    );
+
+    expect(mockPlayback.playScore).toHaveBeenCalledWith(1, 17, 2);
+  });
+
+  test('should replay from the same pass of a repeat with Shift+Space', () => {
+    mockPlayback.lastPlayStart = { measureIndex: 1, quant: 16, pass: 2 };
+
+    handlePlayback(
+      createMockKeyboardEvent({
+        code: 'Space',
+        key: ' ',
+        shiftKey: true,
+      }) as unknown as KeyboardEvent,
+      mockPlayback,
+      createTestSelection(null, null),
+      createTestScore()
+    );
+
+    expect(mockPlayback.playScore).toHaveBeenCalledWith(1, 16, 2);
   });
 
   test('should ignore other keys', () => {

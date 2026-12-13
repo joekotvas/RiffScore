@@ -5,17 +5,25 @@ import {
   shiftChordsForInsertedMeasure,
   shiftChordsForDeletedMeasure,
 } from '@/services/chord/ChordQuants';
+import {
+  RepeatStructure,
+  shiftRepeatsForDeletedMeasure,
+  shiftRepeatsForInsertedMeasure,
+  withRepeatStructure,
+} from '@/services/repeats/RepeatStructure';
 
 export class AddMeasureCommand implements Command {
   public readonly type = 'ADD_MEASURE';
   private addedMeasureIds: string[] = [];
   private insertedIndex: number = -1;
   private previousChordTrack: ChordSymbol[] | undefined = undefined;
+  private previousRepeats: RepeatStructure = {};
 
   constructor(private atIndex?: number) {}
 
   execute(score: Score): Score {
     this.previousChordTrack = score.chordTrack;
+    this.previousRepeats = score;
     const firstStaff = score.staves[0];
     if (!firstStaff) return score; // nothing to add to (and no valid index for a chord shift)
 
@@ -39,12 +47,15 @@ export class AddMeasureCommand implements Command {
       return { ...staff, measures: newMeasures };
     });
 
-    // Chords at or after the inserted bar move one bar later (#242).
-    return {
-      ...score,
-      staves: newStaves,
-      chordTrack: shiftChordsForInsertedMeasure(score.chordTrack, insertAt),
-    };
+    // Chords at or after the inserted bar move one bar later (#242), and so do repeats.
+    return withRepeatStructure(
+      {
+        ...score,
+        staves: newStaves,
+        chordTrack: shiftChordsForInsertedMeasure(score.chordTrack, insertAt),
+      },
+      shiftRepeatsForInsertedMeasure(score, insertAt)
+    );
   }
 
   undo(score: Score): Score {
@@ -61,7 +72,10 @@ export class AddMeasureCommand implements Command {
       return { ...staff, measures: newMeasures };
     });
 
-    return { ...score, staves: newStaves, chordTrack: this.previousChordTrack };
+    return withRepeatStructure(
+      { ...score, staves: newStaves, chordTrack: this.previousChordTrack },
+      this.previousRepeats
+    );
   }
 }
 
@@ -70,6 +84,7 @@ export class DeleteMeasureCommand implements Command {
   private deletedMeasures: Measure[] = [];
   private deletedIndex: number = -1;
   private previousChordTrack: ChordSymbol[] | undefined = undefined;
+  private previousRepeats: RepeatStructure = {};
 
   constructor(private index?: number) {}
 
@@ -84,6 +99,7 @@ export class DeleteMeasureCommand implements Command {
     this.deletedIndex = targetIndex;
     this.deletedMeasures = [];
     this.previousChordTrack = score.chordTrack;
+    this.previousRepeats = score;
 
     const newStaves = score.staves.map((staff, index) => {
       const newMeasures = [...staff.measures];
@@ -96,12 +112,16 @@ export class DeleteMeasureCommand implements Command {
       return { ...staff, measures: newMeasures };
     });
 
-    // Chords in the deleted bar are dropped; chords after it move one bar earlier (#242).
-    return {
-      ...score,
-      staves: newStaves,
-      chordTrack: shiftChordsForDeletedMeasure(score.chordTrack, targetIndex),
-    };
+    // Chords in the deleted bar are dropped; chords after it move one bar earlier (#242). The
+    // signs of a repeat stay with the music that is left of it.
+    return withRepeatStructure(
+      {
+        ...score,
+        staves: newStaves,
+        chordTrack: shiftChordsForDeletedMeasure(score.chordTrack, targetIndex),
+      },
+      shiftRepeatsForDeletedMeasure(score, targetIndex, firstStaff.measures.length)
+    );
   }
 
   undo(score: Score): Score {
@@ -116,6 +136,9 @@ export class DeleteMeasureCommand implements Command {
       return { ...staff, measures: newMeasures };
     });
 
-    return { ...score, staves: newStaves, chordTrack: this.previousChordTrack };
+    return withRepeatStructure(
+      { ...score, staves: newStaves, chordTrack: this.previousChordTrack },
+      this.previousRepeats
+    );
   }
 }

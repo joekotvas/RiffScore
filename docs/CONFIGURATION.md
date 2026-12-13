@@ -59,6 +59,8 @@ interface RiffScoreConfig {
     measureCount?: number;   // Number of measures to generate
     staves?: Staff[];        // Explicit content (overrides generator); staff.clef: 'treble' | 'bass' | 'alto' | 'tenor' | 'grand'
     chordTrack?: ChordSymbol[]; // Chord symbols for the initial score (with staves or generated staves)
+    repeatSigns?: RepeatSign[]; // Repeat signs for the initial score, likewise
+    endings?: Ending[];         // Ending (volta) brackets for the initial score, likewise
     abc?: string;            // ABC notation to import as the initial score (overrides staves and generator options)
     musicxml?: string;       // MusicXML text to import as the initial score (abc wins when both are given)
   };
@@ -150,7 +152,8 @@ const myComposition = {
 A `chordTrack` given alongside `staves` (or the generator options) is part of the initial score, so a
 saved score can be passed whole: `<RiffScore config={{ score: savedScore }} />`. Each entry is
 `{ id, measure, quant, symbol }` with a measure-local `quant`. An `abc` or `musicxml` import uses
-its own chords, and `chord.recognition` replaces the chord track when enabled.
+its own chords, and `chord.recognition` replaces the chord track when enabled. `repeatSigns` and
+`endings` are kept in the same way (see [Data Model](./DATA_MODEL.md#5b-repeats-and-endings)).
 
 The score is checked before it is used. Where the editor cannot hold it (see
 [malformed scores](./API.md#malformed-scores)) a console warning names the problem and what is
@@ -411,7 +414,7 @@ interface EngravingConfig {
 }
 ```
 
-`contentWidth` expands available space without shrinking the natural engraving. With `spacing: 'natural'`, extra space follows the final event; otherwise measures are justified. Visibility preferences default to true. These settings do not alter exported pitches, rhythm, clefs, or barlines. Chord-symbol visibility is controlled separately by `chord.display.visible`; hiding it also skips chord-input keyboard navigation.
+`contentWidth` expands available space without shrinking the natural engraving. With `spacing: 'natural'`, extra space follows the final event; otherwise measures are justified. Visibility preferences default to true. `showBarlines: false` also hides repeat signs and their play counts. These settings do not alter exported pitches, rhythm, clefs, or barlines. Chord-symbol visibility is controlled separately by `chord.display.visible`; hiding it also skips chord-input keyboard navigation.
 
 ### Editing permissions
 
@@ -446,7 +449,7 @@ The `renderControls` prop receives the current score, `canUndo`, `canRedo`, `und
 )} />
 ```
 
-`playbackCursor` accepts `{ measureIndex, quant, duration, isPlaying }` for an externally driven visual cursor. `duration` is seconds until the next onset. Omit the prop to use the editor cursor; pass `null` to hide it. This only changes cursor presentation, not selection or audio transport. Playback still uses one shared audio engine; independently simultaneous transports are not supported.
+`playbackCursor` accepts `{ measureIndex, quant, duration, isPlaying, pass }` for an externally driven visual cursor. `duration` is seconds until the next onset. The optional `pass` tells the same position apart when a repeat comes back to it. Omit the prop to use the editor cursor; pass `null` to hide it. This only changes cursor presentation, not selection or audio transport. Playback still uses one shared audio engine; independently simultaneous transports are not supported.
 
 ### Unmetered notation and chord recognition
 
@@ -500,7 +503,7 @@ Wrap views in `MusicGlyphProvider` with a stable `MusicGlyphAdapter` object (`id
 
 ### Headless musical queries
 
-Import from `riffscore/theory` for Node/worker use without React, CSS, DOM or audio initialization. The entry exports recognition, measure timing/offsets, `createTimeline`, duration/capacity queries, `parseChord`, `getChordVoicing`, and score types. Timing uses 64 quants per whole note. This is a query surface, not an arranging or document-mutation SDK.
+Import from `riffscore/theory` for Node/worker use without React, CSS, DOM or audio initialization. The entry exports recognition, measure timing/offsets, `createTimeline`, duration/capacity queries, `parseChord`, `getChordVoicing`, and score types. Timing uses 64 quants per whole note. `createTimeline` and `getPlaybackOffset` follow repeats and endings; `getMeasureTiming` describes the score as written. This is a query surface, not an arranging or document-mutation SDK.
 
 ### Printing in a host application
 

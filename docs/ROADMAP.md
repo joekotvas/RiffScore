@@ -243,7 +243,7 @@ predates those fixes); the gaps above remain open.
 New capabilities, sequenced by demand: copy/paste (#36) (ABC import #10 and MusicXML import #11
 shipped ahead of schedule — see [ABC_IMPORT.md](./ABC_IMPORT.md) and
 [MUSICXML_IMPORT.md](./MUSICXML_IMPORT.md)),
-dynamics (#20/#21), slurs (#19), lyrics (#30), repeats (#28), inline key/time changes
+dynamics (#20/#21), slurs (#19), lyrics (#30), D.C./D.S./coda (#28), inline key/time changes
 (#26/#27), multi-staff with per-staff instruments (#25), UMD build for non-React sites
 (#194), marketing/demo page (#6).
 

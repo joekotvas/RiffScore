@@ -12,6 +12,7 @@ import type { ChordRecognitionConfig } from '@/types';
  * - modifiers: Duration, accidentals, dots, ties
  * - measures: Add/remove measures
  * - tuplets: Tuplet creation and removal
+ * - repeats: Repeat signs and endings
  * - historyAPI: Undo/redo operations
  * - engines: Low-level engine access
  *
@@ -27,6 +28,7 @@ import { useNoteActions } from './note';
 import { useModifiers, useEditorMode } from './editor';
 import { useInteraction } from './interaction';
 import { useTupletActions } from './useTupletActions';
+import { useRepeatActions } from './useRepeatActions';
 
 import { createDefaultScore, PreviewNote, Score } from '@/types';
 import { readSeedScore } from '@/utils/scoreStructure';
@@ -287,6 +289,9 @@ export const useScoreLogic = (
   // Tuplet Actions: apply/remove tuplets
   const tupletActions = useTupletActions(scoreRef, selection, dispatch);
 
+  // Repeat Actions: repeat signs and endings
+  const repeatsGroup = useRepeatActions(score, selection, dispatch);
+
   // --- EDITOR MODE ---
   const { editorState } = useEditorMode({ selection, previewNote });
 
@@ -411,6 +416,7 @@ export const useScoreLogic = (
     modifiers: modifiersGroup,
     measures: measuresGroup,
     tuplets: tupletsGroup,
+    repeats: repeatsGroup,
     historyAPI: historyGroup,
     engines: enginesGroup,
     derived: derivedGroup,

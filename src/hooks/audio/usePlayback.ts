@@ -10,23 +10,28 @@ import {
 import { createTimeline } from '@/services/TimelineService';
 import { getPlaybackOffset } from '@/services/MeasureTiming';
 
+/** Where playback is, in the score as written. */
+export interface PlaybackPosition {
+  measureIndex: number | null;
+  quant: number | null;
+  duration: number;
+  /** Which time through a repeated section, from 1. Without it a measure means its first pass. */
+  pass?: number;
+}
+
 export interface UsePlaybackReturn {
   isPlaying: boolean;
   isActive: boolean; // "Playback Mode" - visible cursor
-  playbackPosition: {
-    measureIndex: number | null;
-    quant: number | null;
-    duration: number;
-  };
-  playScore: (startMeasureIndex?: number, startQuant?: number) => Promise<void>;
+  playbackPosition: PlaybackPosition;
+  playScore: (startMeasureIndex?: number, startQuant?: number, pass?: number) => Promise<void>;
   stopPlayback: () => void;
   seekPlayback?: (measureIndex: number, quant?: number) => void;
   pausePlayback: () => void;
   handlePlayToggle: () => void;
   exitPlaybackMode: () => void;
-  lastPlayStart: { measureIndex: number; quant: number };
+  lastPlayStart: { measureIndex: number; quant: number; pass: number };
   instrumentState: InstrumentState;
-  getPosition: () => { measureIndex: number | null; quant: number | null; duration: number };
+  getPosition: () => PlaybackPosition;
   getIsPlaying: () => boolean;
 }
 
@@ -39,12 +44,12 @@ export const usePlayback = (
 ): UsePlaybackReturn => {
   const [isPlaying, setIsPlaying] = useState(false);
   const [isActive, setIsActive] = useState(false);
-  const [playbackPosition, setPlaybackPosition] = useState<{
-    measureIndex: number | null;
-    quant: number | null;
-    duration: number;
-  }>({ measureIndex: null, quant: null, duration: 0 });
-  const [lastPlayStart, setLastPlayStart] = useState({ measureIndex: 0, quant: 0 });
+  const [playbackPosition, setPlaybackPosition] = useState<PlaybackPosition>({
+    measureIndex: null,
+    quant: null,
+    duration: 0,
+  });
+  const [lastPlayStart, setLastPlayStart] = useState({ measureIndex: 0, quant: 0, pass: 1 });
   const [instrumentState, setInstrumentState] = useState<InstrumentState>('initializing');
 
   const currentRef = useRef(getCurrent);
@@ -112,7 +117,7 @@ export const usePlayback = (
   }, [updatePlaying]);
 
   const playScore = useCallback(
-    async (startMeasureIndex = 0, startQuant = 0) => {
+    async (startMeasureIndex = 0, startQuant = 0, pass = 1) => {
       const request = ++playbackRequest.current;
       pending.current?.abort();
       const controller = new AbortController();
@@ -121,7 +126,7 @@ export const usePlayback = (
         await ensureInit();
         if (request !== playbackRequest.current) return;
 
-        setLastPlayStart({ measureIndex: startMeasureIndex, quant: startQuant });
+        setLastPlayStart({ measureIndex: startMeasureIndex, quant: startQuant, pass });
         updatePlaying(true);
         setIsActive(true);
 
@@ -135,16 +140,21 @@ export const usePlayback = (
           current.score,
           current.bpm,
           startMeasureIndex,
-          startQuant
+          startQuant,
+          pass
         );
         // Keep the requested rest position; the scheduler reports subsequent musical onsets.
         const onset = timeline.find(
-          (event) => event.measureIndex === startMeasureIndex && event.quant === startQuant
+          (event) =>
+            event.measureIndex === startMeasureIndex &&
+            event.quant === startQuant &&
+            event.pass >= pass
         );
         updatePosition({
           measureIndex: startMeasureIndex,
           quant: startQuant,
           duration: onset?.duration ?? 0,
+          pass,
         });
 
         // Ensure cursor is mounted in "Stopped" state (at start) before animating
@@ -167,9 +177,9 @@ export const usePlayback = (
           current.bpm,
           chordPlayback,
           startTimeOffset,
-          (measureIndex, quant, duration) => {
+          (measureIndex, quant, duration, playedPass) => {
             if (request !== playbackRequest.current) return;
-            updatePosition({ measureIndex, quant, duration: duration || 0 });
+            updatePosition({ measureIndex, quant, duration: duration || 0, pass: playedPass });
           },
           () => {
             if (request !== playbackRequest.current) return;
@@ -200,7 +210,7 @@ export const usePlayback = (
       const resumeMeasure = positionRef.current.measureIndex ?? 0;
       const resumeQuant = positionRef.current.quant ?? 0;
       // Button handlers consume failures; promise-based controls receive the rejection directly.
-      return playScore(resumeMeasure, resumeQuant).catch(() => {});
+      return playScore(resumeMeasure, resumeQuant, positionRef.current.pass).catch(() => {});
     }
   }, [playScore, pausePlayback]);
 

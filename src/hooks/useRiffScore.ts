@@ -68,6 +68,8 @@ export const useRiffScore = (userConfig: DeepPartial<RiffScoreConfig> = {}): Use
     keySignature,
     bpm,
     chordTrack,
+    repeatSigns,
+    endings,
   } = config.score;
   const initialScore = useMemo((): Score => {
     // Import Mode: the tune carries its own title, key, meter and tempo.
@@ -98,11 +100,18 @@ export const useRiffScore = (userConfig: DeepPartial<RiffScoreConfig> = {}): Use
       bpm: tempo,
     } = DEFAULT_RIFF_CONFIG.score;
     const defaults = { title: t, timeSignature: meter, keySignature: key, bpm: tempo };
-    // The chord track is part of the document, like the staves: without it the seed score would
-    // differ from the same score passed to api.loadScore(). Omitted (not `undefined`) when absent.
-    const given = Object.entries({ title, timeSignature, keySignature, bpm, chordTrack }).filter(
-      ([, value]) => value != null
-    );
+    // The chord track and the repeats are part of the document, like the staves: without them the
+    // seed score would differ from the same score passed to api.loadScore(). Omitted (not
+    // `undefined`) when absent.
+    const given = Object.entries({
+      title,
+      timeSignature,
+      keySignature,
+      bpm,
+      chordTrack,
+      repeatSigns,
+      endings,
+    }).filter(([, value]) => value != null);
     const document = { ...defaults, ...Object.fromEntries(given) };
     const kept = () => ({
       ...defaults,
@@ -155,6 +164,8 @@ export const useRiffScore = (userConfig: DeepPartial<RiffScoreConfig> = {}): Use
     keySignature,
     bpm,
     chordTrack,
+    repeatSigns,
+    endings,
   ]);
 
   return { config, initialScore, interaction };

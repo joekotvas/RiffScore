@@ -546,6 +546,54 @@ export const TIE = {
 };
 
 // =============================================================================
+// REPEAT SIGNS
+// =============================================================================
+
+const REPEAT_DOT_OFFSET = 0.875 * SPACE;
+const REPEAT_DOT_RADIUS = 0.2 * SPACE;
+
+/**
+ * Repeat bar lines, px at 100%, measured from the bar line outwards: to the right for a start
+ * repeat, mirrored for an end repeat. The thick line stands on the bar line, so an end repeat
+ * followed by a start repeat share it and read as one sign. The lines are those of the final bar
+ * line.
+ */
+export const REPEAT_SIGN = {
+  THICK_WIDTH: SPACE / 3,
+  THIN_WIDTH: SPACE / 12,
+  /** Bar line to the centre of the thin line. */
+  THIN_OFFSET: (5 * SPACE) / 12,
+  /** Bar line to the centre of the dots. */
+  DOT_OFFSET: REPEAT_DOT_OFFSET,
+  DOT_RADIUS: REPEAT_DOT_RADIUS,
+  /** Top line to the centres of the dots: the two middle spaces. */
+  DOT_HEIGHTS: [1.5 * SPACE, 2.5 * SPACE],
+  /** Bar line to the outer edge of the dots: the room the layout reserves inside the measure. */
+  EXTENT: REPEAT_DOT_OFFSET + REPEAT_DOT_RADIUS,
+  /** The play count above an end repeat: its type size, and the gap below it. */
+  COUNT_FONT_SIZE: 1.25 * SPACE,
+  COUNT_GAP: HALF_SPACE,
+};
+
+/** Ending (volta) brackets, px at 100%. */
+export const ENDING = {
+  /**
+   * Highest ink below the bracket (notes, or chord symbols) to the tips of its hooks. Wide enough
+   * for what reaches past the drawn extent of the notes: a flat on the highest note, a tie over it.
+   */
+  GAP: 1.5 * SPACE,
+  HOOK_HEIGHT: 2 * SPACE,
+  LINE_WIDTH: SPACE / 8,
+  /** Room left before the bar line where an ending stops, so that the next bracket stands apart. */
+  END_GAP: HALF_SPACE,
+  LABEL_FONT_SIZE: 1.25 * SPACE,
+  /** Left end of the bracket to the label. */
+  LABEL_OFFSET_X: HALF_SPACE,
+  /** Line of the bracket to the baseline of the label. */
+  LABEL_OFFSET_Y: 1.5 * SPACE,
+};
+
+// =============================================================================
 // FLAG RENDERING (not SMuFL glyphs - see constants/SMuFL.ts for those)
 // =============================================================================
 
@@ -615,6 +663,21 @@ export const MEASURE_HIT_AREA_TOP_OFFSET = Math.ceil(OUTER_ZONE_LINES * LEDGER_L
  * adjacent systems' hit areas never overlap.
  */
 export const MEASURE_HIT_AREA_HEIGHT = CONFIG.lineHeight * 12;
+
+/**
+ * How often a repeated section can be played. The maximum bounds what a document can ask for:
+ * playback writes every pass out, so `times="999999999"` in a file must not be taken literally.
+ */
+export const REPEAT_TIMES = {
+  DEFAULT: 2,
+  MAX: 99,
+};
+
+/** What the toolbar offers for a repeat. The API takes any play count and any ending numbers. */
+export const REPEAT_MENU = {
+  TIMES: [2, 3, 4],
+  ENDINGS: [[1], [2], [3], [1, 2]],
+};
 
 export const PIANO_RANGE = {
   min: 'A0', // MIDI 21
