@@ -20,8 +20,9 @@ note > {pitch|rest|chord} + duration + type`). It documents the real `octave` (s
   - `checkDurationSums(score)` — returns the list of measures whose duration sum does
     not equal the time-signature expectation (empty == valid).
   - `checkStaffDurationSums(score)` — for multi-staff single-part exports, verifies
-    every declared staff has a complete duration stream, while allowing implicit
-    pickups when all staves share the same shortened duration.
+    every declared staff has a complete duration stream, while allowing short
+    measures (implicit ones, and those the caller names) when all staves share the same
+    shortened duration.
   - `checkBackupDurations(score)` — verifies each `<backup>` rewinds by the preceding
     staff's duration in grand-staff exports.
   - `checkNoteChildOrder(xml)` — validates the MusicXML `<note>` child-order subset

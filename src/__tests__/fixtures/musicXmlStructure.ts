@@ -53,8 +53,11 @@ export interface ParsedBackup {
 }
 
 export interface ParsedMeasure {
+  /** NaN for a measure that is not counted (`X1`). */
   number: number;
   isImplicit: boolean;
+  /** Shorter than the meter on purpose: implicit, or named as short by the caller. */
+  isShort: boolean;
   /** divisions declared in <attributes>, inherited from the first measure that sets it. */
   divisions: number;
   /** number of staves declared in <attributes>, inherited like MusicXML attributes. */
@@ -103,8 +106,12 @@ function tupletNotationTypes(note: Record<string, unknown>): string[] {
  * Parse a MusicXML *partwise* document string into a flat, typed structure.
  * Throws if the root <score-partwise> element is missing (a fundamental structural
  * failure that should never be silently tolerated).
+ *
+ * @param shortMeasures - Indices of the measures the score marks as short. One that is counted
+ *   (the first part of a cut bar, a last bar) carries nothing in the document that tells it
+ *   from a broken one.
  */
-export function parseMusicXml(xml: string): ParsedScore {
+export function parseMusicXml(xml: string, shortMeasures: number[] = []): ParsedScore {
   const doc = parser.parse(xml);
   const root = doc['score-partwise'];
   if (!root) {
@@ -120,7 +127,7 @@ export function parseMusicXml(xml: string): ParsedScore {
     let beatType: number | undefined;
     const measures: ParsedMeasure[] = asArray<Record<string, unknown>>(
       part.measure as Record<string, unknown> | Record<string, unknown>[]
-    ).map((measure) => {
+    ).map((measure, measureIndex) => {
       const attributes = measure.attributes as Record<string, unknown> | undefined;
       if (attributes && attributes.divisions !== undefined) {
         divisions = Number(attributes.divisions);
@@ -157,9 +164,11 @@ export function parseMusicXml(xml: string): ParsedScore {
         measure.backup as Record<string, unknown> | Record<string, unknown>[] | undefined
       ).map((backup) => ({ duration: childNumber(backup, 'duration') }));
 
+      const isImplicit = measure['@_implicit'] === 'yes';
       return {
         number: Number(measure['@_number']),
-        isImplicit: measure['@_implicit'] === 'yes',
+        isImplicit,
+        isShort: isImplicit || shortMeasures.includes(measureIndex),
         divisions,
         staves,
         beats,
@@ -271,7 +280,7 @@ export function staffDurationSums(measure: ParsedMeasure): Map<number, number> {
 
 /**
  * Verify each declared staff in a multi-staff part has a complete duration stream.
- * For implicit pickup measures, every staff must have the same shortened duration;
+ * For short measures, every staff must have the same shortened duration;
  * full measures must equal the inherited time-signature expectation.
  */
 export function checkStaffDurationSums(score: ParsedScore): StaffDurationIssue[] {
@@ -296,7 +305,7 @@ export function checkStaffDurationSums(score: ParsedScore): StaffDurationIssue[]
       }
 
       const sums = staffDurationSums(measure);
-      const pickupExpected = measure.isImplicit ? Math.max(...sums.values()) : expected;
+      const shortExpected = measure.isShort ? Math.max(...sums.values()) : expected;
       for (let staffNumber = 1; staffNumber <= measure.staves; staffNumber++) {
         const actual = sums.get(staffNumber) ?? 0;
         if (actual === 0) {
@@ -304,20 +313,20 @@ export function checkStaffDurationSums(score: ParsedScore): StaffDurationIssue[]
             partId: part.id,
             measureNumber: measure.number,
             staffNumber,
-            expected: pickupExpected,
+            expected: shortExpected,
             actual,
             reason: 'missing-staff',
           });
-        } else if (measure.isImplicit && actual !== pickupExpected) {
+        } else if (measure.isShort && actual !== shortExpected) {
           issues.push({
             partId: part.id,
             measureNumber: measure.number,
             staffNumber,
-            expected: pickupExpected,
+            expected: shortExpected,
             actual,
             reason: 'pickup-mismatch',
           });
-        } else if (!measure.isImplicit && actual !== expected) {
+        } else if (!measure.isShort && actual !== expected) {
           issues.push({
             partId: part.id,
             measureNumber: measure.number,
@@ -488,7 +497,7 @@ export function checkFullMeasureRests(score: ParsedScore): FullMeasureRestIssue[
   const issues: FullMeasureRestIssue[] = [];
   for (const part of score.parts) {
     for (const measure of part.measures) {
-      const expected = measure.isImplicit ? NaN : expectedMeasureDivisions(measure);
+      const expected = measure.isShort ? NaN : expectedMeasureDivisions(measure);
       for (const note of measure.notes) {
         if (
           note.isRest &&
@@ -528,13 +537,17 @@ export interface MusicXmlValidationIssue {
     | FullMeasureRestIssue;
 }
 
-export function validateMusicXmlStructure(xml: string): MusicXmlValidationIssue[] {
-  const score = parseMusicXml(xml);
-  const singleStaffDurationIssues = checkDurationSums(score).filter((issue) => {
-    const measure = score.parts
-      .find((part) => part.id === issue.partId)
-      ?.measures.find((m) => m.number === issue.measureNumber);
-    return !measure?.isImplicit && (measure?.staves ?? 1) <= 1;
+/** All checks at once. `shortMeasures`: see {@link parseMusicXml}. */
+export function validateMusicXmlStructure(
+  xml: string,
+  shortMeasures: number[] = []
+): MusicXmlValidationIssue[] {
+  const score = parseMusicXml(xml, shortMeasures);
+  const singleStaffDurationIssues = checkDurationSums({
+    parts: score.parts.map(({ id, measures }) => ({
+      id,
+      measures: measures.filter((measure) => !measure.isShort && measure.staves <= 1),
+    })),
   });
 
   return [

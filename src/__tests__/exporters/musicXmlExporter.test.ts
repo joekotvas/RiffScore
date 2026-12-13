@@ -12,6 +12,8 @@ import {
   allDurationsIntegral,
   validateMusicXmlStructure,
 } from '../fixtures/musicXmlStructure';
+import { end, ending, start } from '../fixtures/repeats';
+import { ev, score as scoreOf } from '../helpers/roundTripFixtures';
 
 /**
  * Create a minimal score with the specified clef
@@ -1244,4 +1246,92 @@ describe('MusicXML Pickup / Anacrusis Export (implicit measure 0)', () => {
       expect(validateMusicXmlStructure(xml)).toEqual([]);
     }
   );
+});
+
+describe('MusicXML export of bars shorter than the meter', () => {
+  const numbers = (xml: string): string[] =>
+    [...xml.matchAll(/<measure ([^>]*)>/g)].map((match) => match[1]);
+
+  /** A 3/4 score of measures given by their length in quarters; a short one is marked so. */
+  const barsOf = (...lengths: number[]): Score =>
+    scoreOf(
+      { timeSignature: '3/4' },
+      {
+        clef: 'treble',
+        measures: lengths.map((length) => {
+          const events = Array.from({ length }, () => ev('C4:q'));
+          return length < 3 ? { pickup: events } : events;
+        }),
+      }
+    );
+
+  it('counts a cut bar once and the last bar that gives back the pickup', () => {
+    // Pickup, a bar, a bar cut after its second beat, a bar, a last bar of two beats.
+    const xml = generateMusicXML({ ...barsOf(1, 3, 2, 1, 3, 2), repeatSigns: [end(2)] });
+    expect(numbers(xml)).toEqual([
+      'number="0" implicit="yes"',
+      'number="1"',
+      'number="2"',
+      'number="X1" implicit="yes"',
+      'number="3"',
+      'number="4"',
+    ]);
+    expect(xml).not.toContain('<rest');
+    expect(validateMusicXmlStructure(xml, [0, 2, 3, 5])).toEqual([]);
+  });
+
+  it('gives each uncounted part a number of its own, also when a bar is cut twice', () => {
+    const score = {
+      ...barsOf(1, 2, 3, 1, 1, 1, 2, 1),
+      repeatSigns: [start(4), end(4)],
+      endings: [ending([1], 6)],
+    };
+    expect(numbers(generateMusicXML(score))).toEqual([
+      'number="0" implicit="yes"',
+      'number="1"',
+      'number="2"',
+      'number="3"',
+      'number="X1" implicit="yes"',
+      'number="X2" implicit="yes"',
+      'number="4"',
+      'number="X3" implicit="yes"',
+    ]);
+  });
+
+  it('counts short bars that together are more than one bar', () => {
+    const score = { ...barsOf(3, 2, 2, 3), repeatSigns: [end(1)] };
+    expect(numbers(generateMusicXML(score))).toEqual([
+      'number="1"',
+      'number="2"',
+      'number="3"',
+      'number="4"',
+    ]);
+  });
+
+  it('counts short bars that nothing cuts, as where a file changes its meter', () => {
+    expect(numbers(generateMusicXML(barsOf(3, 2, 1, 3)))).toEqual([
+      'number="1"',
+      'number="2"',
+      'number="3"',
+      'number="4"',
+    ]);
+  });
+
+  it('writes a bar that is marked as short but full like any other', () => {
+    const score = barsOf(3, 3, 3);
+    const plain = generateMusicXML(score);
+    score.staves[0].measures.forEach((measure) => (measure.isPickup = true));
+    expect(generateMusicXML(score)).toBe(plain);
+  });
+
+  it('gives every staff the length of the longest one', () => {
+    const score = scoreOf(
+      { timeSignature: '3/4' },
+      { clef: 'treble', measures: [[ev('C4:h.')], { pickup: [ev('D4:h')] }, { pickup: [] }] },
+      { clef: 'bass', measures: [[], { pickup: [ev('D3:q')] }, { pickup: [ev('E3:q')] }] }
+    );
+    const xml = generateMusicXML({ ...score, repeatSigns: [end(1)] });
+    expect(numbers(xml)).toEqual(['number="1"', 'number="2"', 'number="X1" implicit="yes"']);
+    expect(validateMusicXmlStructure(xml, [1, 2])).toEqual([]);
+  });
 });

@@ -316,7 +316,7 @@ riffscore/
 │   │   ├── index.ts          # importScoreText / importScoreData entry points (ABC, MusicXML, JSON)
 │   │   ├── abcImporter.ts    # ABC 2.1-subset parser
 │   │   ├── musicXmlImporter.ts # Partwise/timewise MusicXML reader
-│   │   ├── importUtils.ts    # Shared fractions, warnings, quant decomposition, pickup rule
+│   │   ├── importUtils.ts    # Shared fractions, warnings, quant decomposition, short bars
 │   │   ├── xml.ts            # Minimal XML parser
 │   │   ├── mxl.ts            # .mxl (zip) container reader
 │   │   └── inflate.ts        # DEFLATE decoder

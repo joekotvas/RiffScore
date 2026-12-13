@@ -88,12 +88,15 @@ every accidental decision is identical. Only the name shown in the key menu diff
 | Inline fields | `[L:1/16] [K:D] [M:1/4] [V:2] [Q:…]` | `L:` and `V:` apply immediately. See below for `K:`, `M:`, `Q:`. |
 | Voices | `V:1 … V:2 …` | Each voice is a staff; interleaved `V:` blocks continue the same voice. Staves are padded with empty bars to the same length (warning). |
 
-**Pickups.** An under-full first bar followed by more music is imported as a pickup (`isPickup`),
-whether it is written plainly (`D | G2 …`) or with the exporter's `[M:1/4] … [M:4/4]` pair.
+**Short bars.** A bar with music in it that every voice leaves under-full is short on purpose: the
+pickup (written plainly, `D | G2 …`, or with the exporter's `[M:1/4] … [M:4/4]` pair), a bar that a
+repeat sign cuts in two, a last bar that gives back the length of the pickup. It is marked
+(`isPickup`) in every voice, and is played and exported at the length of its music. A tune of a
+single bar has no short bars.
 
-**Bar fullness.** Under-full bars are valid (the editor renders the remainder as an implicit rest).
-Over-full bars import as written and are reported (`Bar 3 holds more than a full bar (72/64 quants)`,
-the first eight individually and the rest as a count) so they can be fixed in the editor.
+**Bar fullness.** Over-full bars import as written and are reported
+(`Bar 3 holds more than a full bar (72/64 quants)`, the first eight individually and the rest as a
+count) so they can be fixed in the editor.
 
 **Mid-tune changes.** The score has one key, meter and tempo. A `K:` inside the tune keeps the
 score key but resolves later accidentals in the new key, so every sounding pitch is right and
@@ -156,8 +159,8 @@ if (result.ok) api.loadScore(result.score);
 Everything `export('abc')` writes imports back to an equivalent score: exporting the imported score
 reproduces the original ABC byte for byte. This is pinned by tests over every bundled melody and a
 set of synthetic scores (accidentals in every key, ties, tuplets, chord symbols on fractional
-anchors, pickups, grand staves, every clef), and the importer is cross-checked against **abcjs** as
-an independent reference for the sounding pitches and onsets of hand-written tunes.
+anchors, pickups, short bars, grand staves, every clef), and the importer is cross-checked against
+**abcjs** as an independent reference for the sounding pitches and onsets of hand-written tunes.
 
 Two things are intentionally lossy: a written whole-note rest that fills a bar by itself comes back
 as an empty bar (both export as `z4`, both engrave as a whole-bar rest), and a `hide` accidental

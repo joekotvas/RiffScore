@@ -541,10 +541,21 @@ describe('ABC importer — bars and structure', () => {
     ]);
   });
 
-  it('marks an under-full first bar followed by more music as a pickup', () => {
-    const score = ok(tune('D | G2 A2 B2 c2 | d4 |'));
-    expect(score.staves[0].measures.map((m) => !!m.isPickup)).toEqual([true, false, false]);
-    expect(ok(tune('D E')).staves[0].measures[0].isPickup).toBeUndefined();
+  it('marks every bar shorter than the meter as short, but not a tune of a single bar', () => {
+    const short = (abc: string) => ok(abc).staves[0].measures.map((m) => !!m.isPickup);
+    expect(short(tune('D | G2 A2 B2 c2 | d4 |'))).toEqual([true, false, true]);
+    expect(short(tune('G8 | A6 :| B2 | c8 | z2 |'))).toEqual([false, true, true, false, true]);
+    expect(short(tune('G8 | A6 z2 | z8 | Z | (3ABc'))).toEqual([false, false, false, false, true]);
+    expect(short(tune('D E'))).toEqual([false]);
+    expect(short(tune('D | G2 |', 'M:none\nL:1/8\nK:C'))).toEqual([false, false]);
+  });
+
+  it('marks a bar as short only when every voice leaves it so, and then in every voice', () => {
+    const score = ok(tune('V:1\nC2 | G8 | A4 | B4 |\nV:2\nZ | C8 | C8 | z2 |'));
+    expect(score.staves.map((s) => s.measures.map((m) => !!m.isPickup))).toEqual([
+      [true, false, false, true],
+      [true, false, false, true],
+    ]);
   });
 
   it('reports an over-full bar as a warning but still imports it', () => {

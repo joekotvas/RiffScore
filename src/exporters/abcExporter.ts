@@ -1,5 +1,5 @@
 import { NOTE_TYPES, KEY_SIGNATURES } from '@/constants';
-import { abcBarEvents, metadataForExport } from './exportNormalize';
+import { exportBarEvents, metadataForExport } from './exportNormalize';
 import { canWriteAbcChord, chordExportPlan } from './chordPlacement';
 import {
   getActiveStaff,
@@ -139,10 +139,10 @@ export const generateABC = (score: Score, bpm: number): string => {
   // Each chord symbol goes to the first voice that starts a note or rest on its beat: the top
   // voice whenever it can carry it, otherwise the voice that has the beat (see chordPlacement).
   const chordPlan = chordExportPlan(score, 'abc');
-  // What is written for each bar: under-full bars padded with rests (#242), and a pickup or
-  // unmetered bar this voice leaves empty filled to the length it has in the other voices, so
-  // that every voice has the same bars. Never mutates state.
-  const barEvents = abcBarEvents(score);
+  // What is written for each bar: under-full bars padded with rests (#242), and a short or
+  // unmetered bar filled to the length it has in the other voices, so that every voice has the
+  // same bars. Never mutates state.
+  const barEvents = exportBarEvents(score);
 
   const metadata = metadataForExport(score);
 

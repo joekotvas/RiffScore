@@ -21,8 +21,8 @@
  *    <accidental> glyphs as the note's display policy, <backup>/<forward> (gaps become rests).
  *  - Directions: <sound tempo> and <metronome> (the first tempo), <harmony> chord symbols
  *    (anchored on the note they precede).
- *  - A pickup bar is inferred: every staff's first bar under-full (or empty and marked
- *    `implicit="yes"`) with more music after it.
+ *  - A bar shorter than the meter on every staff (a pickup, a bar cut in two by a repeat sign)
+ *    stays short; so does an empty first bar marked `implicit="yes"`.
  *
  * Not representable in the score model, imported with a warning: repeats and endings, extra
  * voices on a staff, key/meter/tempo/clef changes after the first, slurs, articulations and
@@ -70,9 +70,9 @@ import {
   frac,
   fracFromDecimals,
   fracToNumber,
-  inferPickup,
   keyNameForFifths,
   lcm,
+  markShortBars,
   mulFrac,
   own,
   padStavesToParity,
@@ -872,10 +872,10 @@ interface BuildContext {
   key: string;
   warnings: Warnings;
   /**
-   * A chord symbol anchors in this bar of the top staff (the staff chord symbols attach to):
-   * a lone rest must stay explicit to carry it.
+   * A lone rest in this bar must stay explicit: it carries a chord symbol, or is all that says how
+   * long a short bar lasts. Asked of the top staff, the one chord symbols attach to.
    */
-  hasChord: boolean;
+  keepRest: boolean;
 }
 
 interface Resolved {
@@ -988,13 +988,13 @@ const buildMeasure = (raw: RawEvent[], m: RawMeasure, ctx: BuildContext): Measur
   const events: ScoreEvent[] = [];
   if (raw.length === 0) return { id: measureId(), events };
 
-  // A lone whole-bar rest is the model's empty bar — unless a chord symbol needs it as an anchor.
+  // A lone whole-bar rest is the model's empty bar — unless something needs it (see `keepRest`).
   const only = raw.length === 1 ? raw[0] : null;
   if (
     Number.isFinite(capacity) &&
     only &&
     only.isRest &&
-    !ctx.hasChord &&
+    !ctx.keepRest &&
     (only.measureRest ||
       (only.type === 'whole' && only.dots === 0 && !only.timeMod) ||
       (only.type === null && cmpFrac(only.duration, frac(capacity, 1)) === 0))
@@ -1313,6 +1313,17 @@ export const parseMusicXML = (input: string): MusicXmlImportResult => {
   const keySignature = doc.key?.name ?? 'C';
   const capacity = getMeasureCapacity(timeSignature);
   const chordBars = new Set(doc.chords.map((c) => c.measure));
+  /** A bar after the first that is written shorter than the meter and holds nothing but rests. */
+  const isShortRest = (index: number): boolean => {
+    const parts = readers.flatMap((reader) => reader.measures[index] ?? []);
+    const extent = Math.max(...parts.map((part) => fracToNumber(part.extent)));
+    return (
+      index > 0 &&
+      extent > 0 &&
+      extent < capacity &&
+      parts.every((part) => part.events.every((ev) => ev.isRest))
+    );
+  };
 
   const staves: Staff[] = [];
   const labels: string[] = [];
@@ -1351,7 +1362,7 @@ export const parseMusicXML = (input: string): MusicXmlImportResult => {
             capacity,
             key: keySignature,
             warnings: doc.warnings,
-            hasChord: isTopStaff && chordBars.has(index),
+            keepRest: isTopStaff && (chordBars.has(index) || isShortRest(index)),
           }
         )
       );
@@ -1365,7 +1376,7 @@ export const parseMusicXML = (input: string): MusicXmlImportResult => {
   }
   const barCount = padStavesToParity(staves, labels, doc.warnings);
   // The file's own pickup marker counts even when the pickup bar holds nothing but rests.
-  inferPickup(
+  markShortBars(
     staves,
     capacity,
     readers.some((r) => r.measures[0]?.implicit)

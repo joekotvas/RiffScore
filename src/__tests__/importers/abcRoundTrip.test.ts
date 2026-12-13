@@ -14,7 +14,8 @@ import { generateABC } from '@/exporters/abcExporter';
 import { parseABC } from '@/importers/abcImporter';
 import type { Score } from '@/types';
 import { migrateScore } from '@/types';
-import { ev, score, tuplet } from '../helpers/roundTripFixtures';
+import { ev, score, shortBarScores, tuplet } from '../helpers/roundTripFixtures';
+import { getMeasureTiming } from '@/services/MeasureTiming';
 import { quantizeChordAnchor } from '@/services/chord/ChordQuants';
 
 // ---------------------------------------------------------------------------
@@ -26,6 +27,7 @@ const project = (s: Score) => ({
   timeSignature: s.timeSignature,
   keySignature: s.keySignature,
   bpm: s.bpm,
+  barLengths: getMeasureTiming(s, true).spans,
   staves: s.staves.map((st) => ({
     clef: st.clef,
     bars: st.measures.length,
@@ -69,6 +71,7 @@ const roundTrip = (original: Score) => {
 // ---------------------------------------------------------------------------
 
 const fixtures: Record<string, Score> = {
+  ...shortBarScores,
   'accidentals in G major with cancellation and octave-specific memory': score(
     { keySignature: 'G' },
     {

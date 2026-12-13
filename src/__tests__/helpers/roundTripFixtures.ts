@@ -112,3 +112,44 @@ export const score = (
     symbol,
   })),
 });
+
+/** Scores with bars that are shorter than the meter on purpose, for both round trips. */
+export const shortBarScores: Record<string, Score> = {
+  'a pickup, a bar cut in two and a last bar that gives back the pickup': score(
+    { timeSignature: '3/4' },
+    {
+      clef: 'treble',
+      measures: [
+        { pickup: [ev('G4:q')] },
+        [ev('C5:h'), ev('B4:q')],
+        { pickup: [ev('A4:h')] },
+        { pickup: [ev('B4:8'), ev('C5:8')] },
+        [ev('D5:h.')],
+        { pickup: [ev('C5:h')] },
+      ],
+    }
+  ),
+  'short bars on a grand staff, one of them empty in one hand and one a rest in both': score(
+    { timeSignature: '4/4', chords: [[1, 0, 'Am']] },
+    {
+      clef: 'treble',
+      measures: [
+        [ev('E4:w')],
+        { pickup: [] },
+        { pickup: [ev('F4:q')] },
+        { pickup: [ev({ rest: 'q' })] },
+        { pickup: [ev('E4:h')] },
+      ],
+    },
+    {
+      clef: 'bass',
+      measures: [
+        [ev('C3:h'), ev('G3:h')],
+        { pickup: [ev('A2:h.')] },
+        { pickup: [ev('D3:q')] },
+        { pickup: [ev({ rest: 'q' })] },
+        { pickup: [ev('C3:q'), ev('C2:q')] },
+      ],
+    }
+  ),
+};

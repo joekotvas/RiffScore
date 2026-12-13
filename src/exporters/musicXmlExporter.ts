@@ -1,6 +1,7 @@
-import { getMeasureTiming } from '@/services/MeasureTiming';
 import { NOTE_TYPES, KEY_SIGNATURES, getMeasureCapacity } from '@/constants';
-import { metadataForExport, padMeasureForExport } from './exportNormalize';
+import { getBarLengths, type BarLength } from '@/services/MeasureTiming';
+import { getSectionBounds } from '@/services/repeats/RepeatStructure';
+import { exportBarEvents, metadataForExport } from './exportNormalize';
 import { chordExportPlan } from './chordPlacement';
 import {
   getActiveStaff,
@@ -548,12 +549,6 @@ const renderEvent = (
 const measureDivisionSum = (events: ScoreEvent[], divisions: number): number =>
   events.reduce((sum, event) => sum + eventDivisions(event, divisions), 0);
 
-const measureQuantSum = (events: ScoreEvent[]): number =>
-  events.reduce(
-    (sum, event) => sum + getNoteDuration(event.duration, event.dotted, event.tuplet),
-    0
-  );
-
 const measureSpanDivisions = (measureSpanQuants: number, divisions: number): number =>
   Math.round((measureSpanQuants / BASE_DIVISIONS_PER_QUARTER) * divisions);
 
@@ -572,11 +567,30 @@ const renderFullMeasureRest = (
     </note>`;
 };
 
+/**
+ * The `number` of each measure, with `implicit` on those that are not counted.
+ *
+ * The pickup is 0 and the next measure 1. Where a repeat sign or the edge of an ending cuts a bar in
+ * two, only the first part is counted; what completes the bar is X1, X2, … as the MusicXML documentation of
+ * `implicit` has it ("the last half of mid-measure repeats").
+ */
+const measureNumberAttributes = (score: Score, bars: BarLength[], capacity: number): string[] => {
+  const cuts = getSectionBounds(score, bars.length);
+  let counted = 0;
+  let uncounted = 0;
+  let filled = 0; // how much of a cut bar is written so far
+  return bars.map(({ span, isShort }, index) => {
+    if (index === 0 && isShort) return 'number="0" implicit="yes"';
+    const completesBar = isShort && cuts.includes(index) && filled > 0 && filled + span <= capacity;
+    filled = isShort ? span + (completesBar ? filled : 0) : 0;
+    return completesBar ? `number="X${++uncounted}" implicit="yes"` : `number="${++counted}"`;
+  });
+};
+
 export const generateMusicXML = (score: Score): string => {
   const staves = score.staves || [getActiveStaff(score)];
   const timeSig = score.timeSignature || '4/4';
   const measureCapacity = getMeasureCapacity(timeSig);
-  const measureTiming = getMeasureTiming(score);
 
   // Per-score <divisions>: derived from tuplet content so every duration is an
   // exact integer number of divisions (no floor/truncation of tuplet rhythm).
@@ -596,27 +610,16 @@ export const generateMusicXML = (score: Score): string => {
   // symbols the other staves have in it.
   const measureCount = Math.max(0, ...staves.map((staff) => staff.measures.length));
 
-  // PICKUP / ANACRUSIS: a leading isPickup measure is emitted as
-  // <measure number="0" implicit="yes"> and the following measures are numbered
-  // from 1 (standard MusicXML anacrusis convention). Without a pickup, numbering
-  // starts at 1 as usual.
-  const hasPickup = staves.some((staff) => staff.measures[0]?.isPickup === true);
-  const measureNumberFor = (mIndex: number): number => (hasPickup ? mIndex : mIndex + 1);
-  const isImplicit = (mIndex: number): boolean => hasPickup && mIndex === 0;
+  // SHORT BARS: a measure marked as short (the pickup, a part of a bar cut by a repeat sign) is
+  // written at the length of its longest staff; under-full bars without the mark are padded with
+  // rests (#242). Never mutates state.
+  const bars = getBarLengths(score);
+  const barEvents = exportBarEvents(score);
+  const measureNumbers = measureNumberAttributes(score, bars, measureCapacity);
   const measureSpanQuantsFor = (mIndex: number): number => {
-    if (timeSig === 'none') return measureTiming.spans[mIndex];
-    if (!isImplicit(mIndex)) return measureCapacity;
-
-    // The pickup lasts as long as the longest staff's: a staff that leaves it empty (the top
-    // staff included) rests for that long, not for a whole bar.
-    const pickupSpan = Math.max(
-      0,
-      ...staves.map((staff) => {
-        const measure = staff.measures[mIndex];
-        return measure ? measureQuantSum(measure.events) : 0;
-      })
-    );
-    return pickupSpan > 0 ? pickupSpan : measureCapacity;
+    const { span } = bars[mIndex];
+    // A pickup every staff leaves empty has no length of its own: it is a whole bar of rest.
+    return span === 0 && timeSig !== 'none' ? measureCapacity : span;
   };
 
   const metadata = metadataForExport(score);
@@ -677,10 +680,8 @@ export const generateMusicXML = (score: Score): string => {
   <part id="P1">`;
 
   for (let mIndex = 0; mIndex < measureCount; mIndex++) {
-    const number = measureNumberFor(mIndex);
-    const implicitAttr = isImplicit(mIndex) ? ' implicit="yes"' : '';
     const measureSpanQuants = measureSpanQuantsFor(mIndex);
-    xml += `\n    <measure number="${number}"${implicitAttr}>`;
+    xml += `\n    <measure ${measureNumbers[mIndex]}>`;
 
     // Attributes appear on the first measure (pickup or first full measure).
     if (mIndex === 0) {
@@ -736,14 +737,13 @@ export const generateMusicXML = (score: Score): string => {
     // next staff starts at the same time position (proper grand-staff layout).
     staves.forEach((staff: Staff, staffIndex: number) => {
       const measure: Measure | undefined = staff.measures[mIndex];
-      // Pad an under-full bar with trailing rests for valid output (#242); never mutates state.
-      const events = measure ? padMeasureForExport(measure, measureCapacity) : [];
+      const events = measure ? barEvents(measure, mIndex) : [];
 
       if (staffIndex > 0) {
         // Rewind to the start of the measure for the next staff. Pad the previous staff's bar
         // the same way so the <backup> duration matches the padded measure (grand-staff align).
         const prevMeasure = staves[staffIndex - 1].measures[mIndex];
-        const prevEvents = prevMeasure ? padMeasureForExport(prevMeasure, measureCapacity) : [];
+        const prevEvents = prevMeasure ? barEvents(prevMeasure, mIndex) : [];
         const backup =
           prevMeasure && prevEvents.length > 0
             ? measureDivisionSum(prevEvents, divisions)

@@ -833,6 +833,52 @@ describe('MusicXML importer — chords, rests and bars', () => {
     ).toBeUndefined();
     expect(ok(tune(note('G4', 'quarter'))).staves[0].measures[0].isPickup).toBeUndefined();
   });
+
+  it('marks every bar shorter than the meter as short, whatever its number', () => {
+    const score = ok(
+      doc(
+        measure(1, ATTRIBUTES() + note('C4', 'whole')) +
+          measure(2, note('D4', 'half', { dots: 1 })) +
+          measure('X1', note('E4', 'quarter'), ' implicit="yes"') +
+          measure(3, rest('whole')) +
+          measure(4, '') +
+          measure(5, note('F4', 'half'))
+      )
+    );
+    expect(score.staves[0].measures.map((m) => !!m.isPickup)).toEqual([
+      false,
+      true,
+      true,
+      false,
+      false,
+      true,
+    ]);
+  });
+
+  it('marks a bar as short only when every staff leaves it so, and then on every staff', () => {
+    const part = (id: string, ...bars: string[]) =>
+      `<part id="${id}">${bars.map((b, i) => measure(i + 1, (i ? '' : ATTRIBUTES()) + b)).join('')}</part>`;
+    const score = ok(
+      doc('', {
+        partList: '<score-part id="P1"/><score-part id="P2"/>',
+        parts:
+          part('P1', note('C5', 'whole'), note('D5', 'half'), note('E5', 'half')) +
+          part('P2', note('C3', 'whole'), note('D3', 'whole'), rest('half')),
+      })
+    );
+    expect(score.staves.map((s) => s.measures.map((m) => !!m.isPickup))).toEqual([
+      [false, false, true],
+      [false, false, true],
+    ]);
+  });
+
+  it('keeps the rest of a short bar in which everything rests, since nothing else has its length', () => {
+    const measureRest = (duration: number) =>
+      `<note><rest measure="yes"/><duration>${duration}</duration></note>`;
+    const score = ok(tune(note('C4', 'whole'), measureRest(16), measureRest(64), rest('quarter')));
+    expect(bars(score)).toEqual(['C4w', 'zq', '', 'zq']);
+    expect(score.staves[0].measures.map((m) => !!m.isPickup)).toEqual([false, true, false, true]);
+  });
 });
 
 describe('MusicXML importer — ties and accidentals', () => {

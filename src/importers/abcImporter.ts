@@ -14,7 +14,7 @@
  *    ties (-), tuplets ((3, (p:q, (p:q:r), every bar-line form, inline fields ([K:] [M:]
  *    [L:] [V:] [Q:]), chord symbols ("Am7"), voice switches (V:), comments (%), line
  *    continuation (\), ABC-style measure-local accidental persistence.
- *  - A pickup (anacrusis) is inferred from an under-full first bar.
+ *  - A bar shorter than the meter (a pickup, a bar cut in two by a repeat sign) stays short.
  *
  * Not representable in the score model, imported with a warning: repeats and endings (the music
  * is taken once, as written), slurs, grace notes, decorations, lyrics, text annotations, voice
@@ -46,8 +46,8 @@ import {
   decomposeQuants,
   dropDanglingTies,
   frac,
-  inferPickup,
   keyNameForFifths,
+  markShortBars,
   mulFrac,
   padStavesToParity,
   reportValidationWarnings,
@@ -1323,7 +1323,7 @@ class TuneBuilder {
       this.warnings,
       'voice'
     );
-    inferPickup(staves, capacity);
+    markShortBars(staves, capacity);
 
     dropDanglingTies(staves, this.warnings);
 
