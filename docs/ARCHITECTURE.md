@@ -129,7 +129,7 @@ riffscore/
 │   │   │   ├── TieIcon.tsx
 │   │   │   └── semiBreve.svg
 │   │   │
-│   │   ├── Canvas/           # SVG rendering (17 files)
+│   │   ├── Canvas/           # SVG rendering (18 files)
 │   │   │   ├── ScoreCanvas.tsx
 │   │   │   ├── ScoreHeader.tsx
 │   │   │   ├── Staff.tsx
@@ -142,6 +142,7 @@ riffscore/
 │   │   │   ├── Beam.tsx
 │   │   │   ├── Tie.tsx
 │   │   │   ├── TupletBracket.tsx
+│   │   │   ├── Ending.tsx     # Ending brackets
 │   │   │   ├── GhostPreview.tsx
 │   │   │   └── ChordTrack/    # Chord symbol display & editing
 │   │   │       ├── ChordTrack.tsx
@@ -202,13 +203,14 @@ riffscore/
 │   │   ├── SelectionEngine.ts# Selection command dispatch
 │   │   ├── toneEngine.ts     # Audio (Tone.js)
 │   │   ├── midiEngine.ts     # MIDI input
-│   │   └── layout/           # Layout calculation (8 files)
+│   │   └── layout/           # Layout calculation (9 files)
 │   │       ├── index.ts      # Re-exports
 │   │       ├── types.ts      # Layout types
 │   │       ├── positioning.ts# Pitch → Y
 │   │       ├── measure.ts    # Event positions, hit zones
 │   │       ├── beaming.ts    # Beam groups
 │   │       ├── tuplets.ts    # Tuplet brackets
+│   │       ├── repeats.ts    # Room and height of repeat signs and endings
 │   │       ├── stems.ts      # Stem lengths
 │   │       └── system.ts     # Multi-staff sync
 │
@@ -221,6 +223,7 @@ riffscore/
 │   │   ├── DeleteNoteCommand.ts
 │   │   ├── LoadScoreCommand.ts
 │   │   ├── MeasureCommands.ts
+│   │   ├── RepeatCommands.ts
 │   │   ├── RemoveTupletCommand.ts
 │   │   ├── SetClefCommand.ts
 │   │   ├── SetGrandStaffCommand.ts
@@ -768,6 +771,7 @@ flowchart TD
 | `DeleteNoteCommand` | Remove note from chord |
 | `LoadScoreCommand` | Load complete score |
 | `MeasureCommands` | Add/delete measures |
+| `RepeatCommands` | Set/remove repeat signs and endings |
 | `RemoveTupletCommand` | Remove tuplet grouping |
 | `SetGrandStaffCommand` | Switch to grand staff |
 | `SetSingleStaffCommand` | Switch to single staff |
