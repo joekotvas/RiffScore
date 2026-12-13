@@ -546,6 +546,36 @@ export const TIE = {
 };
 
 // =============================================================================
+// REPEAT SIGNS
+// =============================================================================
+
+const REPEAT_DOT_OFFSET = 0.875 * SPACE;
+const REPEAT_DOT_RADIUS = 0.2 * SPACE;
+
+/**
+ * Repeat bar lines, px at 100%, measured from the bar line outwards: to the right for a start
+ * repeat, mirrored for an end repeat. The thick line stands on the bar line, so an end repeat
+ * followed by a start repeat share it and read as one sign. The lines are those of the final bar
+ * line.
+ */
+export const REPEAT_SIGN = {
+  THICK_WIDTH: SPACE / 3,
+  THIN_WIDTH: SPACE / 12,
+  /** Bar line to the centre of the thin line. */
+  THIN_OFFSET: (5 * SPACE) / 12,
+  /** Bar line to the centre of the dots. */
+  DOT_OFFSET: REPEAT_DOT_OFFSET,
+  DOT_RADIUS: REPEAT_DOT_RADIUS,
+  /** Top line to the centres of the dots: the two middle spaces. */
+  DOT_HEIGHTS: [1.5 * SPACE, 2.5 * SPACE],
+  /** Bar line to the outer edge of the dots: the room the layout reserves inside the measure. */
+  EXTENT: REPEAT_DOT_OFFSET + REPEAT_DOT_RADIUS,
+  /** The play count above an end repeat: its type size, and the gap below it. */
+  COUNT_FONT_SIZE: 1.25 * SPACE,
+  COUNT_GAP: HALF_SPACE,
+};
+
+// =============================================================================
 // FLAG RENDERING (not SMuFL glyphs - see constants/SMuFL.ts for those)
 // =============================================================================
 

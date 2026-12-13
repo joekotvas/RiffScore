@@ -54,7 +54,7 @@ import {
   SYSTEM_SPACING_MULTIPLIERS,
 } from '@/config';
 import { CONFIG } from '@/config';
-import { calculateSystemPreamble } from '@/engines/layout';
+import { calculateRepeatHeadroom, calculateSystemPreamble } from '@/engines/layout';
 import { calculateSynchronizedMeasureWidths } from '@/engines/layout/scoreLayout';
 import {
   MEASURE_HIT_AREA_HEIGHT,
@@ -771,7 +771,8 @@ export const calculatePageLayout = (
     const chordZone = score.chordTrack?.some((chord) => systemMeasures.includes(chord.measure))
       ? (-calculateChordTrackY(0, vertical.top) + CONFIG.chordTrack.hitBandHalfHeight) * staffScale
       : 0;
-    const paddingTop = Math.max(ledgerZoneAbove, chordZone, -vertical.top * staffScale);
+    const repeatHeadroom = calculateRepeatHeadroom(score, systemMeasures, vertical.top);
+    const paddingTop = Math.max(ledgerZoneAbove, chordZone, -repeatHeadroom.top * staffScale);
     const paddingBottom = Math.max(
       ledgerZoneBelow,
       (vertical.bottom - lastStaffTop - STAFF_HEIGHT) * staffScale

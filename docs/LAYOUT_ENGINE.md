@@ -293,6 +293,36 @@ synchronized positions.
 
 ---
 
+## 4c. Repeat Signs
+
+A repeat sign is drawn by `Measure` on the bar line it belongs to: the thick line centred on the
+bar line, the thin line and two dots on the side of the repeated music, `REPEAT_SIGN` (constants.ts)
+holding the numbers. An end repeat takes the place of the plain or final bar line. Where the next
+measure of the same system starts a repeat, that measure adds only its own thin line and dots, so
+the two read as one sign; across a system break, or at the edge of a window of measures, each side
+draws its own.
+
+The signs stand **inside** their measure, so the measure grows by the room they take
+(`getRepeatInsets`, repeats.ts):
+
+- `calculateSystemMetrics` gives every measure column its `MeasureInsets` and passes them to both
+  width engines. `calculateSystemLayout` moves the first event by `insets.start`, and further where
+  its accidentals would come within `NOTE_SPACING.INK.GAP` of the sign; `insets.end` is added after
+  the last event. Every staff shares the result, so cursor, hit zones, ties, beams, system breaks
+  and justification follow without knowing about repeats.
+- A whole-bar rest is centred between the signs, not between the bar lines.
+- `MeasureLayoutV2.insets` hands the same room to the re-layout of a justified system, where it
+  stretches with the notes while the signs keep their size.
+- The room does not depend on `showBarlines`, so hiding the bar lines does not move a note.
+
+A play count above two (`getRepeatCount`) is written over the end repeat of the top staff, unless an
+ending covers the measure and names the passes itself. It stands clear of the event beside it, and
+`calculateRepeatHeadroom` adds its height to the top of the canvas in scroll view and to the
+system's `paddingTop` in page view. `repeatSpacing.test.ts` and `repeatSigns.test.tsx` pin the
+result.
+
+---
+
 ## 5. Stem Direction
 
 The `stems.ts` module determines stem direction:
@@ -396,6 +426,7 @@ flowchart TD
 | `calculateBeamingGroups` | beaming.ts | Group notes for beaming |
 | `calculateStemDirection` | stems.ts | Up or down |
 | `calculateTupletBracket` | tuplets.ts | Bracket positioning |
+| `getRepeatInsets` | repeats.ts | Room of the repeat signs inside a measure |
 | `getOffsetForPitch` | positioning.ts | Pitch → Y offset (clef-aware) |
 | `clientToSvg` | coordinateUtils.ts | Client coords → SVG coords |
 | ~~`xToNearestQuant`~~ | coordinateUtils.ts | ~~X position → nearest quant~~ (deprecated, use measure-aware lookup) |

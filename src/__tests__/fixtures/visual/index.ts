@@ -495,6 +495,30 @@ export const visualFixtures: VisualFixture[] = [
       rest('half'),
     ]),
   ]),
+
+  // --- Repeats ---------------------------------------------------------------------------
+  {
+    name: 'repeat-signs',
+    feature: 'Repeats',
+    description: 'A start repeat before an accidental, an end and a start on one bar line, and an end repeat played three times after a flagged note.',
+    covers: ['start repeat before an accidental', 'joined end and start repeat', 'play count "3×"', 'end repeat in place of the final bar line'],
+    tags: ['repeat', 'bar line', 'play count'],
+    score: score({
+      staves: [
+        trebleStaff([
+          measure([q('C5'), q('B4'), q('A4'), q('G4')]),
+          measure([q('F#4'), q('G4'), ev('half', [note('A4')])]),
+          measure([ev('half', [note('B4')]), dot('quarter', [note('D5')]), e('C5')]),
+        ]),
+      ],
+      repeatSigns: [
+        { type: 'start', measureIndex: 1 },
+        { type: 'end', measureIndex: 1 },
+        { type: 'start', measureIndex: 2 },
+        { type: 'end', measureIndex: 2, times: 3 },
+      ],
+    }),
+  },
 ];
 
 /** Lookup by name (used by the gallery + targeted oracle assertions). */

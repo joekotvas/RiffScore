@@ -414,7 +414,7 @@ interface EngravingConfig {
 }
 ```
 
-`contentWidth` expands available space without shrinking the natural engraving. With `spacing: 'natural'`, extra space follows the final event; otherwise measures are justified. Visibility preferences default to true. These settings do not alter exported pitches, rhythm, clefs, or barlines. Chord-symbol visibility is controlled separately by `chord.display.visible`; hiding it also skips chord-input keyboard navigation.
+`contentWidth` expands available space without shrinking the natural engraving. With `spacing: 'natural'`, extra space follows the final event; otherwise measures are justified. Visibility preferences default to true. `showBarlines: false` also hides repeat signs and their play counts. These settings do not alter exported pitches, rhythm, clefs, or barlines. Chord-symbol visibility is controlled separately by `chord.display.visible`; hiding it also skips chord-input keyboard navigation.
 
 ### Editing permissions
 

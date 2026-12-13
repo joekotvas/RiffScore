@@ -23,6 +23,7 @@
 
 /* Canvas */
 @import '../components/Canvas/styles/ScoreCanvas.css';
+@import '../components/Canvas/styles/Measure.css';
 @import '../components/Canvas/ChordTrack/ChordTrack.css';
 
 /* Layout */

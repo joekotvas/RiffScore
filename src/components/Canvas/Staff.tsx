@@ -7,8 +7,10 @@ import {
   calculateMeasureLayout,
   getOffsetForPitch,
   calculateSystemPreamble,
+  getRepeatCount,
 } from '@/engines/layout';
 import { StaffLayout } from '@/engines/layout/types';
+import { findRepeatSign, type RepeatStructure } from '@/services/repeats/RepeatStructure';
 import { isNoteSelected } from '@/utils/selection';
 import { findTieTarget, collectTieStops } from '@/utils/ties';
 import { tieCurveDirection } from '@/engines/layout/ties';
@@ -58,6 +60,7 @@ export interface StaffProps {
   keySignature: string;
   timeSignature: string;
   measures: MeasureData[];
+  repeats?: RepeatStructure; // Repeat signs and endings of the score
 
   // Layout
   baseY?: number; // Y offset for stacking staves (default: CONFIG.baseY)
@@ -112,6 +115,7 @@ const Staff: React.FC<StaffProps> = ({
   keySignature,
   timeSignature,
   measures,
+  repeats = {},
   baseY = CONFIG.baseY,
   staffLayout,
   scale,
@@ -201,6 +205,10 @@ const Staff: React.FC<StaffProps> = ({
         forcedWidth={stretchedWidth}
         forcedEventPositions={forcedPositions}
         measureLayout={measureLayoutV2}
+        isRepeatStart={!!findRepeatSign(repeats, 'start', actualMeasureIndex)}
+        isRepeatEnd={!!findRepeatSign(repeats, 'end', actualMeasureIndex)}
+        repeatCount={staffIndex === 0 ? getRepeatCount(repeats, actualMeasureIndex) : undefined}
+        followsRepeatEnd={index > 0 && !!findRepeatSign(repeats, 'end', actualMeasureIndex - 1)}
         stretchFactor={stretchFactor}
         tieStops={tieStops}
         layout={{
@@ -303,7 +311,9 @@ const Staff: React.FC<StaffProps> = ({
               stretchFactor,
               keySignature,
               tieStops,
-              timeSignature
+              timeSignature,
+              undefined,
+              measureLayoutV2?.insets
             )
           : (measureLayoutV2?.legacyLayout ??
             calculateMeasureLayout(

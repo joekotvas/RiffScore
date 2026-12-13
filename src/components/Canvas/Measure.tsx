@@ -1,6 +1,11 @@
 import React, { useMemo } from 'react';
 import { CONFIG } from '@/config';
-import { MEASURE_HIT_AREA_HEIGHT, MEASURE_HIT_AREA_TOP_OFFSET } from '@/constants';
+import {
+  MEASURE_HIT_AREA_HEIGHT,
+  MEASURE_HIT_AREA_TOP_OFFSET,
+  REPEAT_SIGN,
+  STAFF_HEIGHT,
+} from '@/constants';
 import { useTheme } from '@/context/ThemeContext';
 import { getScoreHighlightColor } from '@/themes';
 import { getFirstNoteId } from '@/utils/core';
@@ -10,6 +15,7 @@ import { useMeasureLayout } from '@/hooks/layout';
 import { useMeasureInteraction } from '@/hooks/interaction';
 import { usePreviewRender } from '@/hooks/layout';
 import { MeasureProps } from '../../componentTypes';
+import { calculateRepeatCountY } from '@/engines/layout';
 import { BeamGroup, TupletBracketGroup } from '@/engines/layout/types';
 import { Theme } from '@/themes';
 
@@ -19,21 +25,23 @@ import GhostPreview from './GhostPreview';
 import { Rest } from './Rest';
 import Beam from './Beam';
 import TupletBracket from './TupletBracket';
+import './styles/Measure.css';
 
 // --- Sub-Components (Visual Helpers) ---
 
 interface StaffLinesProps {
+  startX?: number; // Left end, when a sign on the bar line must not be painted over
   width: number;
   theme: Theme;
   baseY: number;
 }
 
-const StaffLines: React.FC<StaffLinesProps> = ({ width, theme, baseY }) => (
+const StaffLines: React.FC<StaffLinesProps> = ({ startX = 0, width, theme, baseY }) => (
   <g className="staff-lines" style={{ pointerEvents: 'none' }}>
     {[0, 1, 2, 3, 4].map((i) => (
       <line
         key={`staff-${i}`}
-        x1={0}
+        x1={startX}
         y1={baseY + i * CONFIG.lineHeight}
         x2={width}
         y2={baseY + i * CONFIG.lineHeight}
@@ -77,6 +85,52 @@ const MeasureBarLine: React.FC<MeasureBarLineProps> = ({ x, baseY, isLast, theme
   );
 };
 
+interface RepeatBarLineProps {
+  type: 'start' | 'end'; // The dots stand to the right of a start, to the left of an end
+  x: number;
+  baseY: number;
+  isJoined?: boolean; // The end repeat on the same bar line has drawn the thick line
+  theme: Theme;
+}
+
+/** Thick line on the bar line, thin line and dots on the side of the repeated music. */
+const RepeatBarLine: React.FC<RepeatBarLineProps> = ({ type, x, baseY, isJoined, theme }) => {
+  const inward = type === 'start' ? 1 : -1;
+  const thinX = x + inward * REPEAT_SIGN.THIN_OFFSET;
+
+  return (
+    <g className={`riff-RepeatBarLine riff-RepeatBarLine--${type}`} pointerEvents="none">
+      {!isJoined && (
+        <line
+          x1={x}
+          y1={baseY}
+          x2={x}
+          y2={baseY + STAFF_HEIGHT}
+          stroke={theme.text}
+          strokeWidth={REPEAT_SIGN.THICK_WIDTH}
+        />
+      )}
+      <line
+        x1={thinX}
+        y1={baseY}
+        x2={thinX}
+        y2={baseY + STAFF_HEIGHT}
+        stroke={theme.text}
+        strokeWidth={REPEAT_SIGN.THIN_WIDTH}
+      />
+      {REPEAT_SIGN.DOT_HEIGHTS.map((dotY) => (
+        <circle
+          key={dotY}
+          cx={x + inward * REPEAT_SIGN.DOT_OFFSET}
+          cy={baseY + dotY}
+          r={REPEAT_SIGN.DOT_RADIUS}
+          fill={theme.text}
+        />
+      ))}
+    </g>
+  );
+};
+
 // --- Main Component ---
 
 const Measure: React.FC<MeasureProps> = ({
@@ -91,6 +145,10 @@ const Measure: React.FC<MeasureProps> = ({
   forcedEventPositions,
   layout,
   measureLayout, // V2 Layout (SSOT)
+  isRepeatStart = false,
+  isRepeatEnd = false,
+  repeatCount,
+  followsRepeatEnd = false,
   stretchFactor = 1.0, // Justification stretch factor
   tieStops,
   interaction,
@@ -117,7 +175,8 @@ const Measure: React.FC<MeasureProps> = ({
     stretchFactor,
     keySignature,
     timeSignature,
-    tieStops
+    tieStops,
+    measureLayout?.insets
   );
 
   // Extract layout data
@@ -221,7 +280,13 @@ const Measure: React.FC<MeasureProps> = ({
         onMouseMove={handleMeasureMouseMove}
         onMouseLeave={handleMeasureMouseLeave}
       />
-      <StaffLines width={effectiveWidth} theme={theme} baseY={baseY} />
+      {/* Half of the thick line of the repeat before this measure stands on its first pixels */}
+      <StaffLines
+        startX={showBarlines && followsRepeatEnd ? REPEAT_SIGN.THICK_WIDTH / 2 : 0}
+        width={effectiveWidth}
+        theme={theme}
+        baseY={baseY}
+      />
 
       {/* LAYER 2: Musical Content */}
       {centeredEvents.map((event) => {
@@ -318,8 +383,27 @@ const Measure: React.FC<MeasureProps> = ({
         />
       ))}
 
-      {showBarlines && (
-        <MeasureBarLine x={effectiveWidth} baseY={baseY} isLast={isLast} theme={theme} />
+      {showBarlines && isRepeatStart && (
+        <RepeatBarLine type="start" x={0} baseY={baseY} isJoined={followsRepeatEnd} theme={theme} />
+      )}
+      {showBarlines &&
+        (isRepeatEnd ? (
+          <RepeatBarLine type="end" x={effectiveWidth} baseY={baseY} theme={theme} />
+        ) : (
+          <MeasureBarLine x={effectiveWidth} baseY={baseY} isLast={isLast} theme={theme} />
+        ))}
+      {showBarlines && repeatCount !== undefined && (
+        <text
+          className="riff-RepeatCount"
+          x={effectiveWidth + REPEAT_SIGN.THICK_WIDTH / 2}
+          y={baseY + calculateRepeatCountY(centeredEvents, beamGroups, tupletGroups)}
+          fontSize={REPEAT_SIGN.COUNT_FONT_SIZE}
+          textAnchor="end"
+          fill={theme.text}
+          pointerEvents="none"
+        >
+          {`${repeatCount}×`}
+        </text>
       )}
 
       {/* LAYER 4: Interface Overlay (Ghosts) */}

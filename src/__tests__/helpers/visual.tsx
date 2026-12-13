@@ -22,9 +22,10 @@
 
 /* eslint-disable testing-library/no-node-access, testing-library/no-container */
 import React from 'react';
-import { render } from '@testing-library/react';
+import { render, screen, type RenderResult } from '@testing-library/react';
 import { ThemeProvider } from '@/context/ThemeContext';
-import ScoreEditor from '@components/Layout/ScoreEditor';
+import ScoreEditor, { ScoreEditorContent } from '@components/Layout/ScoreEditor';
+import { ScoreProvider } from '@/context/ScoreContext';
 import type { Score } from '@/types';
 import { noteheads, stems, ledgerLines, beams, codepoints } from './geometry';
 
@@ -73,6 +74,23 @@ export function renderScore(
   const svg = (svgEl ?? canvas).outerHTML;
   return { container, canvas, svg, unmount };
 }
+
+/** Render a score with presentation props (`view`, `engraving`, …) that `renderScore` has not. */
+export const renderEditor = (
+  score: Score,
+  props: React.ComponentProps<typeof ScoreEditorContent> = {}
+): RenderResult =>
+  render(
+    <ThemeProvider>
+      <ScoreProvider initialScore={score}>
+        <ScoreEditorContent {...props} />
+      </ScoreProvider>
+    </ThemeProvider>
+  );
+
+/** The `.Measure` group a measure is drawn in. */
+export const measureGroup = (measureIndex: number, staffIndex = 0): Element =>
+  screen.getByTestId(`measure-hit-area-${staffIndex}-${measureIndex}`).closest('.Measure')!;
 
 /** Pure extraction: reduce an already-rendered canvas element to normalized facts. */
 export function extractFactsFromCanvas(canvas: Element): NormalizedFacts {

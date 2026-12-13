@@ -45,7 +45,7 @@ export const unionExtents = (extents: StaffExtent[]): StaffExtent =>
  * accidentals and flags stay within those bounds.
  */
 export const calculateMeasureExtent = (
-  relativeLayout: MeasureLayout,
+  relativeLayout: Pick<MeasureLayout, 'processedEvents'>,
   beamGroups: BeamGroup[],
   tupletGroups: TupletBracketGroup[]
 ): StaffExtent => {

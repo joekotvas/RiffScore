@@ -9,9 +9,9 @@ import { CONFIG } from '@/config';
 import { getNoteDuration } from '@/utils/core';
 import { NOTE_SPACING, NOTE_SPACING_BASE_UNIT, LAYOUT } from '@/constants';
 import { beamedEventIds } from './beaming';
-import { inkAdvance, collisionAdvance } from './ink';
+import { inkAdvance, collisionAdvance, eventInkBounds } from './ink';
 import { getEventMetrics } from './measure';
-import { ScoreEvent, Note } from './types';
+import { ScoreEvent, Note, MeasureInsets } from './types';
 import { calculateChordLayout } from './positioning';
 import { getTupletGroup, getTupletUnifiedDirection } from './tuplets';
 import { pitchHasAlteration } from '@/services/MusicService';
@@ -182,6 +182,9 @@ const getSegmentWidthRequirement = (
  * @param measures - Array of measures at the same index across all staves, each with its
  *   staff's clef (decides flagged notes' stem side; defaults to treble for the first staff and
  *   bass below it, as the score layout does)
+ * @param insets - Room taken inside the bar lines by repeat signs. The first event moves clear
+ *   of a start repeat; `insets.end` is left to the caller's width, and only widens the last
+ *   segment where the last event's ink would reach into it
  * @returns Map of Quant -> X Position for synchronized positioning
  */
 export const calculateSystemLayout = (
@@ -189,7 +192,8 @@ export const calculateSystemLayout = (
   keySignature: string = 'C',
   tieStopsByStaff?: ReadonlyArray<ReadonlySet<string> | undefined>,
   timeSignature: string = '4/4',
-  eventWidths?: ReadonlyMap<string, number>
+  eventWidths?: ReadonlyMap<string, number>,
+  insets: MeasureInsets = { start: 0, end: 0 }
 ): Record<number, number> => {
   const timePoints = getSystemTimePoints(measures);
   const quantToX: Record<number, number> = { [timePoints[0]]: CONFIG.measurePaddingLeft };
@@ -223,12 +227,28 @@ export const calculateSystemLayout = (
   // Rhythmic segments may be split by another staff. Enforce clearance between
   // each staff's adjacent *events* on the shared grid, so all staves move together.
   const constraints = new Map<number, { from: number; distance: number }[]>();
+  let firstInset = insets.start;
   measures.forEach((measure, staffIndex) => {
     let quant = 0;
     const glyphs = accidentalGlyphsByMeasure[staffIndex];
     const beamed = beamedIdsByMeasure[staffIndex];
     const clef = measure.clef ?? (staffIndex === 0 ? 'treble' : 'bass');
+    /** Ink of an event relative to its position on the grid. */
+    const gridInk = (event: ScoreEvent): { left: number; right: number } => {
+      const direction = drawnStemDirection(measure.events, event, clef);
+      const isBeamed = beamed.has(event.id);
+      const metrics = getEventMetrics(event, clef, glyphs, isBeamed, undefined, direction);
+      const ink = eventInkBounds(event, clef, glyphs, isBeamed, direction);
+      const offset = metrics.accidentalSpace + Math.abs(metrics.minOffset);
+      return { left: offset + ink.left, right: offset + ink.right };
+    };
     measure.events.forEach((event, index) => {
+      // The padding after the bar line clears a plain note; accidentals may need more than that
+      // after a start repeat.
+      if (index === 0 && insets.start > 0) {
+        const clearance = CONFIG.measurePaddingLeft + gridInk(event).left;
+        firstInset = Math.max(firstInset, insets.start + NOTE_SPACING.INK.GAP - clearance);
+      }
       const nextQuant = quant + getNoteDuration(event.duration, event.dotted, event.tuplet);
       const next = measure.events[index + 1];
       if (next) {
@@ -252,13 +272,16 @@ export const calculateSystemLayout = (
         const entries = constraints.get(nextQuant) ?? [];
         entries.push({ from: quant, distance });
         constraints.set(nextQuant, entries);
+      } else if (insets.end > 0) {
+        const entries = constraints.get(nextQuant) ?? [];
+        entries.push({ from: quant, distance: gridInk(event).right + NOTE_SPACING.INK.GAP });
+        constraints.set(nextQuant, entries);
       }
       quant = nextQuant;
     });
   });
   // Centered text lanes share the rhythmic grid across all staves. Reserve both
   // edges even for a single event, and propagate constraints through split beats.
-  let firstInset = 0;
   if (eventWidths?.size)
     measures.forEach((measure, staffIndex) => {
       let quant = 0;

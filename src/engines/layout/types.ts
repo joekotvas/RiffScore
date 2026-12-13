@@ -41,6 +41,12 @@ export interface MeasureLayout {
   processedEvents: ScoreEvent[];
 }
 
+/** Room inside the edges of a measure that the signs on its bar lines take (0 without a sign). */
+export interface MeasureInsets {
+  start: number;
+  end: number;
+}
+
 export interface HitZone {
   startX: number;
   endX: number;
@@ -144,6 +150,8 @@ export interface MeasureLayoutV2 {
    * accepted by the engine as a forced-position map.
    */
   syncedEventPositions: Record<number, number>;
+  /** Room for repeat signs (unstretched); re-layouts pass it back with the synced positions. */
+  insets?: MeasureInsets;
   beamGroups: BeamGroup[];
   tupletGroups: TupletBracketGroup[];
   // Keep compatibility with V1 layout for now?

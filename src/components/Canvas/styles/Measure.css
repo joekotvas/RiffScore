@@ -1,0 +1,8 @@
+/* src/components/Canvas/styles/Measure.css */
+
+/* Play count above an end repeat ("3×") */
+.riff-RepeatCount {
+  font-family: var(--riff-font-sans);
+  font-weight: var(--riff-font-weight-semibold);
+  user-select: none;
+}

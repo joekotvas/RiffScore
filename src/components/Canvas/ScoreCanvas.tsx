@@ -57,7 +57,7 @@ import { getChordVoicing } from '@/services/ChordService';
 
 import './styles/ScoreCanvas.css';
 import type { UseChordTrackReturn } from '@/hooks/chord/useChordTrack';
-import { calculateStretchFactor } from '@/engines/layout';
+import { calculateRepeatHeadroom, calculateStretchFactor } from '@/engines/layout';
 import { calculateAllMeasureWidths } from '@/services/PageLayoutService';
 import type { RenderScoreOverlay, ScoreAnchor } from './ScoreOverlay';
 
@@ -248,11 +248,14 @@ const ScoreCanvas: React.FC<ScoreCanvasProps> = ({
     ? calculateChordTrackY(layout.getY.staff(0)?.top ?? CONFIG.baseY, notationTop, chordFontSize) -
       (chordFontSize ?? 20)
     : notationTop;
-  const titleY = Math.min(40, Math.min(notationTop, chordTop) - 16) + (scoreTitleOffset?.y ?? 0);
-  const contentTop =
-    showScoreTitle && score.title
-      ? Math.min(notationTop, chordTop, titleY - 30)
-      : Math.min(notationTop, chordTop);
+  const repeatHeadroom = calculateRepeatHeadroom(
+    score,
+    measureIndices ?? layout.staves[0]?.measures.map((_, index) => index) ?? [],
+    notationTop - CONFIG.baseY
+  );
+  const marksTop = Math.min(notationTop, chordTop, CONFIG.baseY + repeatHeadroom.top);
+  const titleY = Math.min(40, marksTop - 16) + (scoreTitleOffset?.y ?? 0);
+  const contentTop = showScoreTitle && score.title ? Math.min(marksTop, titleY - 30) : marksTop;
   const scrollTop = !isPageView
     ? Math.max(0, -contentTop + 4) +
       (Number.isFinite(scrollPadding?.top) ? Math.max(0, scrollPadding!.top!) : 0)
@@ -1040,6 +1043,7 @@ const ScoreCanvas: React.FC<ScoreCanvasProps> = ({
                   keySignature={keySignature}
                   timeSignature={timeSignature}
                   measures={systemMeasures}
+                  repeats={score}
                   measureIndices={systemIndices}
                   allMeasures={staff.measures}
                   staffLayout={layout.staves[staffIndex]}
@@ -1618,6 +1622,7 @@ const ScoreCanvas: React.FC<ScoreCanvasProps> = ({
                       ? measureIndices.map((index) => staff.measures[index]).filter(Boolean)
                       : staff.measures
                   }
+                  repeats={score}
                   measureIndices={measureIndices}
                   allMeasures={staff.measures}
                   isLastSystem={
