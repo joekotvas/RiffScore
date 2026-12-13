@@ -18,7 +18,7 @@ import {
 } from '@/engines/layout/repeats';
 import { resolveMeasureAccidentals } from '@/utils/accidentalContext';
 import { CONFIG } from '@/config';
-import { NOTE_SPACING, REPEAT_SIGN, WHOLE_REST_WIDTH } from '@/constants';
+import { ENDING, NOTE_SPACING, REPEAT_SIGN, WHOLE_REST_WIDTH } from '@/constants';
 import { end, ending, scoreWithRepeats, start } from '@/__tests__/fixtures/repeats';
 import type { RepeatSign, Score, ScoreEvent } from '@/types';
 
@@ -275,5 +275,26 @@ describe('the play count of an end repeat', () => {
     expect(calculateRepeatHeadroom(score, [0, 1], -20)).toEqual({
       top: -20 - REPEAT_SIGN.COUNT_GAP - REPEAT_SIGN.COUNT_FONT_SIZE,
     });
+  });
+});
+
+describe('the headroom of an ending', () => {
+  const score = scoreWithRepeats(4, [end(0, 3), end(2)], [ending([1], 2), ending([2], 3)]);
+  const line = (clear: number) => clear - ENDING.GAP - ENDING.HOOK_HEIGHT;
+
+  test('it stands above the notes and above the chord symbols', () => {
+    expect(calculateRepeatHeadroom(score, [1, 2], -20).endingY).toBe(line(-20));
+    expect(calculateRepeatHeadroom(score, [1, 2], -20, -50).endingY).toBe(line(-50));
+    expect(calculateRepeatHeadroom(score, [1, 2], -60, -50).endingY).toBe(line(-60));
+  });
+
+  test('a play count on the same system does not lift it: an ending covers none', () => {
+    const { top, endingY } = calculateRepeatHeadroom(score, [0, 1, 2, 3], -20);
+    expect(endingY).toBe(line(-20));
+    expect(top).toBe(line(-20) - ENDING.LINE_WIDTH / 2);
+  });
+
+  test('measures without an ending have none', () => {
+    expect(calculateRepeatHeadroom(score, [1], -20, -50)).toEqual({ top: -20 });
   });
 });

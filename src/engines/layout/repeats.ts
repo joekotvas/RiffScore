@@ -7,7 +7,7 @@
  * @tested src/__tests__/layout/repeatSpacing.test.ts
  */
 
-import { REPEAT_SIGN, REPEAT_TIMES } from '@/constants';
+import { ENDING, REPEAT_SIGN, REPEAT_TIMES } from '@/constants';
 import {
   findEndingAt,
   findRepeatSign,
@@ -52,21 +52,34 @@ export const calculateRepeatCountY = (
   );
 };
 
+/** Where the marks above the first staff stand. */
+interface RepeatHeadroom {
+  /** Highest ink of the notes and of these marks. */
+  top: number;
+  /** Line of the ending brackets, one height for all of them; absent without an ending. */
+  endingY?: number;
+}
+
 /**
- * How high the marks of the repeats reach above these measures.
+ * How high the marks of the repeats reach above these measures. An ending stands above the notes
+ * and above the chord symbols.
  *
  * @param structure - The repeats of the score
  * @param measures - The measures drawn on the system (or in the scroll view's window)
  * @param inkTop - Highest ink of the notes on the first staff
- * @returns `top`, never below `inkTop`
+ * @param chordTop - Top of the chord symbols, where there are any
  */
 export const calculateRepeatHeadroom = (
   structure: RepeatStructure,
   measures: readonly number[],
-  inkTop: number
-): { top: number } => {
+  inkTop: number,
+  chordTop: number = inkTop
+): RepeatHeadroom => {
   const isCounted = measures.some((index) => getRepeatCount(structure, index) !== undefined);
-  return {
-    top: isCounted ? inkTop - REPEAT_SIGN.COUNT_GAP - REPEAT_SIGN.COUNT_FONT_SIZE : inkTop,
-  };
+  const countTop = inkTop - REPEAT_SIGN.COUNT_GAP - REPEAT_SIGN.COUNT_FONT_SIZE;
+  const top = isCounted ? countTop : inkTop;
+  if (!measures.some((index) => findEndingAt(structure, index))) return { top };
+
+  const endingY = Math.min(inkTop, chordTop) - ENDING.GAP - ENDING.HOOK_HEIGHT;
+  return { top: Math.min(top, endingY - ENDING.LINE_WIDTH / 2), endingY };
 };

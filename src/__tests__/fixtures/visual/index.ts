@@ -519,6 +519,36 @@ export const visualFixtures: VisualFixture[] = [
       ],
     }),
   },
+  {
+    name: 'repeat-endings',
+    feature: 'Repeats',
+    description: 'A repeat played three times with "1., 2." over two bars and "3.", above a high note and the chord symbols.',
+    covers: ['ending over two bars', 'ending for two passes', 'adjoining brackets', 'brackets above chord symbols'],
+    tags: ['repeat', 'ending', 'volta', 'chord symbols'],
+    score: score({
+      staves: [
+        trebleStaff([
+          measure([q('G4'), q('A4'), q('B4'), q('C5')]),
+          measure([q('C6'), q('E6'), q('Ab6'), q('G6')]),
+          measure([ev('half', [note('B4')]), ev('half', [note('G4')])]),
+          measure([ev('whole', [note('C5')])]),
+        ]),
+      ],
+      chordTrack: [
+        { id: 'chord-1', measure: 0, quant: 0, symbol: 'C' },
+        { id: 'chord-2', measure: 1, quant: 32, symbol: 'Fm' },
+        { id: 'chord-3', measure: 3, quant: 0, symbol: 'C' },
+      ],
+      repeatSigns: [
+        { type: 'start', measureIndex: 0 },
+        { type: 'end', measureIndex: 2, times: 3 },
+      ],
+      endings: [
+        { numbers: [1, 2], startMeasureIndex: 1, endMeasureIndex: 2 },
+        { numbers: [3], startMeasureIndex: 3, endMeasureIndex: 3 },
+      ],
+    }),
+  },
 ];
 
 /** Lookup by name (used by the gallery + targeted oracle assertions). */

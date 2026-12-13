@@ -30,6 +30,7 @@ import {
   DEFAULT_CHORD_DISPLAY,
 } from '@/types';
 import type {
+  MeasurePosition,
   SystemLayout,
   ScoreViewConfig,
   ScoreBounds,
@@ -45,15 +46,17 @@ import { useAutoScroll, useCursorLayout, usePageLayout } from '@/hooks/layout';
 import { useScoreLayout } from '@/hooks/layout';
 import { useDragToSelect } from '@/hooks/interaction';
 import GrandStaffBracket from '../Assets/GrandStaffBracket';
-import { calculateChordTrackY } from '@/engines/layout/vertical';
+import { calculateChordTextTop, calculateChordTrackY } from '@/engines/layout/vertical';
 import { CLAMP_LIMITS, STAFF_HEIGHT, getMeasureCapacity } from '@/constants';
 import { getNoteDuration } from '@/utils/core';
 import { findEventAtQuantPosition } from '@/utils/navigation/crossStaff';
 import { LassoSelectCommand } from '@/commands/selection';
 import { ChordTrack } from './ChordTrack';
+import { Ending } from './Ending';
 import { useChordTrack } from '@/hooks/chord/useChordTrack';
 import { playNote } from '@/engines/toneEngine';
 import { getChordVoicing } from '@/services/ChordService';
+import { isEndingClosed } from '@/services/repeats/RepeatStructure';
 
 import './styles/ScoreCanvas.css';
 import type { UseChordTrackReturn } from '@/hooks/chord/useChordTrack';
@@ -251,7 +254,8 @@ const ScoreCanvas: React.FC<ScoreCanvasProps> = ({
   const repeatHeadroom = calculateRepeatHeadroom(
     score,
     measureIndices ?? layout.staves[0]?.measures.map((_, index) => index) ?? [],
-    notationTop - CONFIG.baseY
+    notationTop - CONFIG.baseY,
+    visibleChords ? calculateChordTextTop(0, notationTop - CONFIG.baseY, chordFontSize) : undefined
   );
   const marksTop = Math.min(notationTop, chordTop, CONFIG.baseY + repeatHeadroom.top);
   const titleY = Math.min(40, marksTop - 16) + (scoreTitleOffset?.y ?? 0);
@@ -683,16 +687,18 @@ const ScoreCanvas: React.FC<ScoreCanvasProps> = ({
     if (layout.staves.length === 0) return [];
     const firstStaff = layout.staves[0];
     return firstStaff.measures.map((measure, index) => ({
+      measureIndex: index,
       x: measure.x,
       width: measure.width,
       quant: measureTiming.starts[index],
     }));
   }, [layout.staves, measureTiming]);
 
-  // Helper to compute page-relative measure positions for a single system's chord track
+  // Helper to compute page-relative measure positions for a single system's chord track and endings
   const getSystemMeasurePositions = useCallback(
     (system: SystemLayout) =>
       system.measurePositions.map((position) => ({
+        measureIndex: position.measureIndex,
         x: position.x / pageLayout.staffScale,
         width: position.width / pageLayout.staffScale,
         quant: measureTiming.starts[position.measureIndex],
@@ -1192,6 +1198,26 @@ const ScoreCanvas: React.FC<ScoreCanvasProps> = ({
     </g>
   );
 
+  /** The ending brackets over a run of measures, in staff units. */
+  const renderEndings = (positions: MeasurePosition[], y: number): React.ReactNode =>
+    score.endings?.map((ending) => {
+      const measures = positions.filter(
+        ({ measureIndex }) =>
+          ending.startMeasureIndex <= measureIndex && measureIndex <= ending.endMeasureIndex
+      );
+      return (
+        measures.length > 0 && (
+          <Ending
+            key={ending.startMeasureIndex}
+            ending={ending}
+            measures={measures}
+            y={y}
+            isClosed={isEndingClosed(score, ending)}
+          />
+        )
+      );
+    });
+
   const canvas = (
     <div
       ref={containerRef}
@@ -1272,6 +1298,22 @@ const ScoreCanvas: React.FC<ScoreCanvasProps> = ({
 
                 {/* Systems on this page */}
                 {page.systems.map((system) => renderSystem(system, page.index))}
+
+                {/* Ending brackets, per system: a bracket that a break cuts runs on to the edge. */}
+                {page.systems.map(
+                  (system) =>
+                    system.endingY !== undefined && (
+                      <g
+                        key={`endings-system-${system.index}`}
+                        transform={`translate(0, ${system.y}) scale(${pageLayout.staffScale})`}
+                      >
+                        {renderEndings(
+                          getSystemMeasurePositions(system),
+                          system.endingY / pageLayout.staffScale
+                        )}
+                      </g>
+                    )
+                )}
 
                 {/* Chord tracks are rendered per system so wrapped systems keep local Y positioning. */}
                 {page.systems.map((system) => (
@@ -1647,6 +1689,14 @@ const ScoreCanvas: React.FC<ScoreCanvasProps> = ({
                 />
               );
             })}
+
+            {repeatHeadroom.endingY !== undefined &&
+              renderEndings(
+                measurePositions.filter(
+                  ({ measureIndex }) => !measureIndices || measureIndices.includes(measureIndex)
+                ),
+                CONFIG.baseY + repeatHeadroom.endingY
+              )}
 
             {/* Chord Track */}
             <ChordTrack

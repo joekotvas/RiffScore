@@ -575,6 +575,24 @@ export const REPEAT_SIGN = {
   COUNT_GAP: HALF_SPACE,
 };
 
+/** Ending (volta) brackets, px at 100%. */
+export const ENDING = {
+  /**
+   * Highest ink below the bracket (notes, or chord symbols) to the tips of its hooks. Wide enough
+   * for what reaches past the drawn extent of the notes: a flat on the highest note, a tie over it.
+   */
+  GAP: 1.5 * SPACE,
+  HOOK_HEIGHT: 2 * SPACE,
+  LINE_WIDTH: SPACE / 8,
+  /** Room left before the bar line where an ending stops, so that the next bracket stands apart. */
+  END_GAP: HALF_SPACE,
+  LABEL_FONT_SIZE: 1.25 * SPACE,
+  /** Left end of the bracket to the label. */
+  LABEL_OFFSET_X: HALF_SPACE,
+  /** Line of the bracket to the baseline of the label. */
+  LABEL_OFFSET_Y: 1.5 * SPACE,
+};
+
 // =============================================================================
 // FLAG RENDERING (not SMuFL glyphs - see constants/SMuFL.ts for those)
 // =============================================================================

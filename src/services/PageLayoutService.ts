@@ -66,6 +66,7 @@ import { calculateMeasureExtents } from '@/engines/layout/scoreLayout';
 import { calculateStretchFactor } from '@/engines/layout/measure';
 import {
   calculateStaffOffsets,
+  calculateChordTextTop,
   calculateChordTrackY,
   unionExtents,
   EMPTY_STAFF_EXTENT,
@@ -768,10 +769,16 @@ export const calculatePageLayout = (
     const vertical = calculateStaffOffsets(systemExtents, lyricLines);
     const lastStaffTop = vertical.offsets[vertical.offsets.length - 1] ?? 0;
     const systemHeight = (lastStaffTop + STAFF_HEIGHT) * staffScale;
-    const chordZone = score.chordTrack?.some((chord) => systemMeasures.includes(chord.measure))
+    const hasChords = score.chordTrack?.some((chord) => systemMeasures.includes(chord.measure));
+    const chordZone = hasChords
       ? (-calculateChordTrackY(0, vertical.top) + CONFIG.chordTrack.hitBandHalfHeight) * staffScale
       : 0;
-    const repeatHeadroom = calculateRepeatHeadroom(score, systemMeasures, vertical.top);
+    const repeatHeadroom = calculateRepeatHeadroom(
+      score,
+      systemMeasures,
+      vertical.top,
+      hasChords ? calculateChordTextTop(0, vertical.top) : undefined
+    );
     const paddingTop = Math.max(ledgerZoneAbove, chordZone, -repeatHeadroom.top * staffScale);
     const paddingBottom = Math.max(
       ledgerZoneBelow,
@@ -786,6 +793,9 @@ export const calculatePageLayout = (
       paddingTop,
       paddingBottom,
       inkTop: vertical.top * staffScale,
+      ...(repeatHeadroom.endingY !== undefined
+        ? { endingY: repeatHeadroom.endingY * staffScale }
+        : {}),
       staffOffsets: vertical.offsets.map((offset) => offset * staffScale),
       ...(vertical.textBaselines
         ? { textBaselines: vertical.textBaselines.map((y) => y * staffScale) }

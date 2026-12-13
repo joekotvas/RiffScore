@@ -1,0 +1,7 @@
+/* src/components/Canvas/styles/Ending.css */
+
+.riff-Ending__label {
+  font-family: var(--riff-font-sans);
+  font-weight: var(--riff-font-weight-semibold);
+  user-select: none;
+}

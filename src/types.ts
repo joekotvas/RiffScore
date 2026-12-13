@@ -352,6 +352,8 @@ export interface MeasurePosition {
 export interface SystemLayout {
   /** Top of engraved ink relative to the first staff, in page coordinates. */
   inkTop?: number;
+  /** Line of the ending brackets relative to the system top (page pixels); absent without one. */
+  endingY?: number;
   /** 0-based system index */
   index: number;
   /** Measure indices contained in this system (0-based) */
@@ -360,7 +362,10 @@ export interface SystemLayout {
   y: number;
   /** Total height of system (page coords) */
   height: number;
-  /** Headroom reserved above the staff block (page coords): ledger/clef zone and the chord band */
+  /**
+   * Headroom reserved above the staff block (page coords): ledger/clef zone, the chord band,
+   * play counts and ending brackets
+   */
   paddingTop: number;
   /** Headroom reserved below the staff block (page coords): ledger/stem zone, lyric band */
   paddingBottom: number;
