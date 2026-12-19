@@ -29,6 +29,10 @@ export const TIME_SIGNATURES: Record<string, number> = {
   '3/4': 48,
   '2/4': 32,
   '6/8': 48,
+  '5/4': 80,
+  '5/8': 40,
+  '7/8': 56,
+  '11/8': 88,
 };
 
 /**

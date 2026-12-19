@@ -8,7 +8,7 @@
  *
  * @see src/utils/validation.ts
  */
-import { getMeasureCapacity } from '@/constants';
+import { getMeasureCapacity, TIME_SIGNATURES } from '@/constants';
 import { validateMeasure, validateScore } from '@/utils/validation';
 import { ApplyTupletCommand } from '@/commands/TupletCommands';
 import { createDefaultScore, Measure, ScoreEvent } from '@/types';
@@ -35,14 +35,18 @@ describe('getMeasureCapacity — single source of truth', () => {
     ['3/4', 48],
     ['2/4', 32],
     ['6/8', 48],
+    ['5/4', 80],
+    ['5/8', 40],
+    ['7/8', 56],
+    ['11/8', 88],
   ])('maps tabled %s to %i quants', (ts, expected) => {
+    expect(TIME_SIGNATURES[ts]).toBe(expected);
     expect(getMeasureCapacity(ts)).toBe(expected);
   });
 
   it.each([
     ['9/8', 72], // derived: not in the table, but a real compound meter
     ['12/8', 96],
-    ['7/8', 56],
     ['2/2', 64],
   ])('derives untabled %s to %i quants', (ts, expected) => {
     expect(getMeasureCapacity(ts)).toBe(expected);

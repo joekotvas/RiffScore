@@ -2,6 +2,8 @@
 
 .riff-TimeSignatureOverlay__grid {
   padding: var(--riff-spacing-2);
+  max-height: 70vh;
+  overflow-y: auto;
   display: grid;
   grid-template-columns: repeat(2, 1fr);
   gap: var(--riff-spacing-2);
