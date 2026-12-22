@@ -1,5 +1,6 @@
 import React, { useState, useRef, useEffect, useCallback } from 'react';
 import { movePitchVisual } from '@/services/MusicService';
+import { useAudioFeedback } from '@/hooks/audio/useAudioFeedback';
 import { CONFIG } from '@/config';
 import { PIANO_RANGE } from '@/constants';
 import { isNoteSelected } from '@/utils/selection';
@@ -53,6 +54,9 @@ export const useScoreInteraction = ({
     initialPitches: new Map(),
   });
 
+  const playAudioFeedback = useAudioFeedback();
+  // Several mousemoves can arrive before React commits the next drag state.
+  const lastDrag = useRef({ steps: 0, pitch: '' });
   const mouseDownTime = useRef<number>(0);
   const CLICK_THRESHOLD = 200; // ms to distinguish click from drag
 
@@ -83,6 +87,7 @@ export const useScoreInteraction = ({
       } = params;
 
       mouseDownTime.current = Date.now();
+      lastDrag.current = { steps: 0, pitch: startPitch };
 
       // Capture initial pitches
       const initialPitches = new Map<string, string>();
@@ -157,16 +162,21 @@ export const useScoreInteraction = ({
       const stepHeight = CONFIG.lineHeight / 2; // e.g. 5px
       const steps = Math.round(deltaY / stepHeight);
 
-      if (steps === 0) return;
+      if (steps === lastDrag.current.steps) return;
+      lastDrag.current.steps = steps;
 
       // Get proper context from score
       const currentScore = scoreRef.current;
       const currentStaff = currentScore?.staves?.[dragState.staffIndex];
       const keySignature = currentStaff?.keySignature || 'C';
 
+      // Returning to the original staff position must preserve explicit accidentals.
+      const pitchAtStep = (pitch: string) =>
+        steps === 0 ? pitch : movePitchVisual(pitch, steps, keySignature, PIANO_RANGE);
+
       // Perform bulk update - use dragState context for same-event drags
       dragState.initialPitches.forEach((pStart: string, noteIdStr: string) => {
-        const newP = movePitchVisual(pStart, steps, keySignature, PIANO_RANGE);
+        const newP = pitchAtStep(pStart);
 
         // Check if this is a multi-event selection by looking at selection state
         // If selection contains notes from different events, use selection to find context
@@ -190,8 +200,10 @@ export const useScoreInteraction = ({
         // Update local state just for the primary dragged note for smoothness (if tracked)
         const primaryStart =
           dragState.initialPitches.get(String(dragState.noteId)) || dragState.startPitch;
-        const newPrimary = movePitchVisual(primaryStart, steps, keySignature, PIANO_RANGE);
-        if (newPrimary !== dragState.currentPitch) {
+        const newPrimary = pitchAtStep(primaryStart);
+        if (newPrimary !== lastDrag.current.pitch) {
+          lastDrag.current.pitch = newPrimary;
+          playAudioFeedback([{ pitch: newPrimary }]);
           setDragState((prev) => ({ ...prev, currentPitch: newPrimary }));
         }
       }
@@ -217,7 +229,7 @@ export const useScoreInteraction = ({
       document.removeEventListener('mouseup', handleMouseUp);
       document.body.style.cursor = 'default';
     };
-  }, [dragState, scoreRef, onUpdatePitch, selection, scale]);
+  }, [dragState, scoreRef, onUpdatePitch, selection, scale, playAudioFeedback]);
 
   return {
     dragState,
